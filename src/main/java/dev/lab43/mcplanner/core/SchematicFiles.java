@@ -104,6 +104,24 @@ public final class SchematicFiles {
         return found;
     }
 
+    /** Every schematic file in the folders, by name (blocking: call it off the main thread). */
+    public synchronized List<Path> list() {
+        List<Path> out = new ArrayList<>();
+        Set<Path> seen = new HashSet<>();
+        for (Folder f : folders) {
+            if (!Files.isDirectory(f.path())) continue;
+            try (Stream<Path> s = Files.walk(f.path(), f.depth())) {
+                s.filter(p -> isSchematicName(p.getFileName().toString())).forEach(p -> {
+                    if (out.size() < MAX_FILES && seen.add(p.toAbsolutePath().normalize())) out.add(p);
+                });
+            } catch (IOException | RuntimeException e) {
+                // unreadable folder: skip it
+            }
+        }
+        out.sort((a, b) -> a.getFileName().toString().compareToIgnoreCase(b.getFileName().toString()));
+        return out;
+    }
+
     /** sha256 of a file (hex), remembered while its size and time stay the same; null if unreadable or too big */
     String hash(Path p) {
         try {

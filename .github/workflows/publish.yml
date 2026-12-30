@@ -1,7 +1,7 @@
 # Modrinth upload of the MC Planner mod — runs in the PUBLIC repo lab-43/mc-planner-mod (see release.yml).
 #
-# A release is published (pnpm release:mod publish in the monorepo, or "Publish release" on GitHub) → the same jar
-# goes to Modrinth, with the notes from mod.json. Needs, in this repo's Settings → Secrets and variables → Actions:
+# A release is published (pnpm release:mod publish in the monorepo, or "Publish release" on GitHub) → the same jars
+# go to Modrinth, one Modrinth version per Minecraft version (1.0.0+mc26.4, …), with the notes from mod.json. Needs, in this repo's Settings → Secrets and variables → Actions:
 #   secret   MODRINTH_TOKEN   a Modrinth token that may create versions
 #   variable MODRINTH_ID      the Modrinth project's ID (or slug)
 # Without them the job is skipped (GitHub release only). Re-run by hand: Actions → Publish → Run workflow → tag.
@@ -20,39 +20,58 @@ permissions:
   contents: read
 
 jobs:
-  modrinth:
+  files:
     if: vars.MODRINTH_ID != ''
     runs-on: ubuntu-latest
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    outputs:
+      builds: ${{ steps.list.outputs.builds }}
     steps:
-      - name: Files of the release
+      - name: The release's files (mod.json)
+        id: list
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir dist
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "*.jar" --pattern "mod.json" --dir dist
-          # shellcheck disable=SC2016  # the node script is in single quotes on purpose (JS template strings)
-          node -e '
-            const fs = require("fs");
-            const m = JSON.parse(fs.readFileSync("dist/mod.json", "utf8"));
-            fs.writeFileSync("dist/notes.md", m.notes + "\n");
-            const out = [`version=${m.version}+mc${m.minecraft[0]}`, `name=MC Planner ${m.version}`, `channel=${m.channel}`, "minecraft<<EOV", ...m.minecraft, "EOV"];
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, out.join("\n") + "\n");
-          '
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "mod.json"
+          # releases before 1.0.0 had one file
+          jq -c '"builds=" + ((.files // [{label: .minecraft[0], minecraft: .minecraft, name: .file.name}])
+            | map({mc: .label, versions: (.minecraft | join("\n")), file: .name}) | tojson)' -r mod.json >> "$GITHUB_OUTPUT"
+
+  modrinth:
+    needs: files
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      # one after the other: fewer requests to Modrinth at once
+      max-parallel: 1
+      matrix:
+        build: ${{ fromJSON(needs.files.outputs.builds) }}
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Files of the release
         id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FILE: ${{ matrix.build.file }}
+        run: |
+          mkdir dist
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$FILE" --pattern "mod.json" --dir dist
+          jq -r .notes dist/mod.json > dist/notes.md
+          jq -r '"version=\(.version)", "channel=\(.channel)"' dist/mod.json >> "$GITHUB_OUTPUT"
       # pinned (it gets the Modrinth token): v3.3.1
       - uses: Kira-NT/mc-publish@52307b03863581dec6b652b83e597aec02ebb075
         with:
           modrinth-id: ${{ vars.MODRINTH_ID }}
           modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
-          files: dist/*.jar
-          name: ${{ steps.meta.outputs.name }}
-          version: ${{ steps.meta.outputs.version }}
+          files: dist/${{ matrix.build.file }}
+          name: MC Planner ${{ steps.meta.outputs.version }} for Minecraft ${{ matrix.build.mc }}
+          version: ${{ steps.meta.outputs.version }}+mc${{ matrix.build.mc }}
           version-type: ${{ steps.meta.outputs.channel }}
           changelog-file: dist/notes.md
           loaders: fabric
-          game-versions: ${{ steps.meta.outputs.minecraft }}
+          game-versions: ${{ matrix.build.versions }}
           dependencies: |
             fabric-api(required){modrinth:fabric-api}
             modmenu(optional){modrinth:modmenu}

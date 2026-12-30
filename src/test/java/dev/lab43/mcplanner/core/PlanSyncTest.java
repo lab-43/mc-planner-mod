@@ -21,6 +21,8 @@ final class PlanSyncTest {
         final List<String> threads = new ArrayList<>();
         volatile Plan plan;
         volatile PlanResponse meta;
+        /** the first plan came from the saved copy */
+        volatile Boolean firstCached;
         volatile String message;
 
         synchronized void add(String n) {
@@ -42,6 +44,7 @@ final class PlanSyncTest {
         public void onPlan(Plan p, PlanResponse m) {
             plan = p;
             meta = m;
+            if (firstCached == null) firstCached = m.fromCache();
             add("plan");
         }
 
@@ -206,17 +209,20 @@ final class PlanSyncTest {
             sync2.setActive(true);
             sync2.select("r1");
             check(TestMain.waitFor(() -> ev2.count("plan") >= 1, 3000), "cached plan delivered");
-            check(ev2.meta.fromCache(), "first plan is from the cache");
+            check(ev2.firstCached, "first plan is from the cache");
             eq("2", ev2.plan.rev, "cached rev");
             check(TestMain.waitFor(() -> s.count("GET", path) > beforeCache, 3000), "then fetched");
             eq("\"e2\"", s.requests("GET", path).get(beforeCache).header("If-None-Match"), "cached etag used");
+            check(TestMain.waitFor(() -> ev2.count("plan") == 2, 3000), "304 for the cached etag: the saved copy is the newest");
+            check(!ev2.meta.fromCache(), "…so it isn't called a saved copy any more");
+            eq("2", ev2.plan.rev, "…and is the same plan");
             Thread.sleep(150);
-            eq(1, ev2.count("plan"), "304 for the cached etag → no second plan");
+            eq(2, ev2.count("plan"), "the next 304s bring nothing new");
 
             // a fresh plan is written to the cache
             body.set(LocalFilesTest.wrapper("3"));
             etag.set("e3");
-            check(TestMain.waitFor(() -> ev2.count("plan") == 2, 3000), "fresh plan after cache");
+            check(TestMain.waitFor(() -> ev2.count("plan") == 3, 3000), "fresh plan after cache");
             check(TestMain.waitFor(() -> {
                 PlanCache.Cached c = cache.load("r1");
                 return c != null && "e3".equals(c.etag());
@@ -228,7 +234,7 @@ final class PlanSyncTest {
             int beforeTouch = s.count("GET", path);
             check(TestMain.waitFor(() -> s.count("GET", path) >= beforeTouch + 2, 3000), "polling on");
             check(TestMain.waitFor(() -> System.currentTimeMillis() - cache.load("r1").savedAt() < 60_000, 3000), "304 → savedAt is now");
-            eq(2, ev2.count("plan"), "a touch isn't a new plan");
+            eq(3, ev2.count("plan"), "a touch isn't a new plan");
 
             // 402: the world is paused (its owner's plan ended) → the plan goes, also from the cache; slow polling
             sync2.pausedPollMs = 400;
@@ -249,7 +255,7 @@ final class PlanSyncTest {
             check(TestMain.waitFor(() -> ev2.count("paused") == 2, 3000), "re-selecting a paused world tells it again");
             eq("This world is paused: its owner's MC Planner plan ended.", ev2.message, "with the server's message");
             mode.set(200);
-            check(TestMain.waitFor(() -> ev2.count("plan") == 3, 3000), "live again: the plan comes back");
+            check(TestMain.waitFor(() -> ev2.count("plan") == 4, 3000), "live again: the plan comes back");
             check(!sync2.isPaused(), "not paused any more");
             List<FakeServer.Req> after = s.requests("GET", path);
             eq(null, after.get(after.size() - 1).header("If-None-Match"), "asked without an etag");
@@ -268,8 +274,8 @@ final class PlanSyncTest {
             setSavedAt(cache, "r2", System.currentTimeMillis() - 30L * 24 * 3600_000);
             sync3.clear();
             sync3.select("r2");
-            check(TestMain.waitFor(() -> ev3.count("plan") == 1, 3000), "30 days old: shown");
-            check(ev3.meta.fromCache(), "from the cache");
+            check(TestMain.waitFor(() -> ev3.count("plan") >= 1, 3000), "30 days old: shown");
+            check(ev3.firstCached, "from the cache");
             sync3.clear();
         } finally {
             exec.shutdownNow();

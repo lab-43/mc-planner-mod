@@ -9,9 +9,10 @@ import dev.lab43.mcplanner.core.PlanObject;
 import dev.lab43.mcplanner.mc.Links;
 import dev.lab43.mcplanner.mc.Planner;
 import dev.lab43.mcplanner.mc.Texts;
+import dev.lab43.mcplanner.mc.compat.Gfx;
+import dev.lab43.mcplanner.mc.compat.Sys;
+import dev.lab43.mcplanner.mc.compat.Ui;
 
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.world.phys.Vec3;
 
@@ -28,21 +29,21 @@ public final class PlannerScreen extends BaseScreen {
     protected void init() {
         ModConfig c = p.config;
         int l = left(), w = panelW(), y = 34;
-        button("Help", l + w - 40, 6, 40, "How the mod works (mc-planner.com/academy)", b -> ConfirmLinkScreen.confirmLinkNow(this, Links.HELP, true));
+        button("Help", l + w - 40, 6, 40, "How the mod works (mc-planner.com/academy)", b -> Sys.confirmLink(this, Links.HELP, true));
         if (p.crashReports.available()) {
             button("Crash report", l, 6, 80, p.crashReports.isCrash()
                     ? "Minecraft crashed last time, with the mod in the crash. See the report, and send it to Lab43 if you like."
                     : "The mod hit an error this session. See the report, and send it to Lab43 if you like.",
-                    b -> minecraft.gui.setScreen(new CrashReportScreen(this)));
+                    b -> Ui.open(minecraft, new CrashReportScreen(this)));
         }
 
         // account
         if (p.isSignedIn()) button("Sign out", l + w - 76, y, 76, "Disconnect this device from your Lab43 account", b -> p.signOut());
         else button("Sign in", l + w - 76, y, 76, "Sign in with your Lab43 account (auth.lab43.dev)",
-                b -> minecraft.gui.setScreen(new SignInScreen(this)));
+                b -> Ui.open(minecraft, new SignInScreen(this)));
         y += 24;
         // plan
-        button(p.source() == Planner.Source.NONE ? "Choose…" : "Change…", l + w - 76, y, 76, b -> minecraft.gui.setScreen(new WorldsScreen(this)));
+        button(p.source() == Planner.Source.NONE ? "Choose…" : "Change…", l + w - 76, y, 76, b -> Ui.open(minecraft, new WorldsScreen(this)));
         y += 28;
 
         // switches
@@ -55,7 +56,7 @@ public final class PlannerScreen extends BaseScreen {
             c.labels = !c.labels;
             save(b, onOff("Labels", c.labels));
         });
-        button("Display…", l + 2 * (bw + 3), y, bw, "Block textures, tiles and fill, see-through, distances, HUD", b -> minecraft.gui.setScreen(new DisplayScreen(this)));
+        button("Display…", l + 2 * (bw + 3), y, bw, "Block textures, tiles and fill, see-through, distances, HUD", b -> Ui.open(minecraft, new DisplayScreen(this)));
         button("Refresh", l + 3 * (bw + 3), y, bw, "Load the newest version of the plan now", b -> p.refresh()).active = p.source() != Planner.Source.NONE;
         y += 24;
 
@@ -80,11 +81,11 @@ public final class PlannerScreen extends BaseScreen {
         // bottom bar
         int third = (w - 6) / 3;
         var marker = button("+ Marker here", l, height - 26, third, p.canEdit() ? "Add a marker where you stand" : p.whyReadOnly(),
-                b -> minecraft.gui.setScreen(new MarkerScreen(this)));
+                b -> Ui.open(minecraft, new MarkerScreen(this)));
         marker.active = p.canEdit() && minecraft.player != null;
         var web = button("Open in browser", l + third + 3, height - 26, third, "Open this plan on app.mc-planner.com", b -> {
             String url = p.config.apiUrl;
-            ConfirmLinkScreen.confirmLinkNow(this, url.endsWith("/") ? url : url + "/", true);
+            Sys.confirmLink(this, url.endsWith("/") ? url : url + "/", true);
         });
         web.active = p.source() == Planner.Source.ROOM;
         button("Done", l + 2 * (third + 3), height - 26, w - 2 * (third + 3), b -> onClose());
@@ -101,7 +102,7 @@ public final class PlannerScreen extends BaseScreen {
         String paused = p.pausedNotice();
         if (paused != null) {
             rows.add(new Rows.Row(0xFFFFC857, "Paused: read-only", ACCENT, paused, "Why?", ACCENT,
-                    () -> ConfirmLinkScreen.confirmLinkNow(this, Links.PAUSED, true)));
+                    () -> Sys.confirmLink(this, Links.PAUSED, true)));
         }
         if (p.source() == Planner.Source.NONE) {
             rows.empty = p.isSignedIn()
@@ -124,16 +125,16 @@ public final class PlannerScreen extends BaseScreen {
             if (p.config.isVisible(o)) list.add(o);
             else hidden++;
         }
-        list.sort(Comparator.comparingDouble(o -> dist(o, pos)));
+        list.sort(Comparator.comparingDouble(o -> o.distanceTo(pos.x, pos.z)));
         PlanObject target = p.navTarget();
         for (PlanObject o : list) {
             double[] c = centre(o);
             double dx = c[0] - pos.x, dz = c[1] - pos.z;
-            String right = Texts.arrow(dx, dz, yaw) + " " + Texts.distance(Math.hypot(dx, dz));
+            String right = Texts.arrow(dx, dz, yaw) + " " + Texts.distance(o.distanceTo(pos.x, pos.z));
             boolean isTarget = target != null && target.id.equals(o.id);
             rows.add(new Rows.Row(0xFF000000 | o.color, (isTarget ? "➤ " : "") + o.name,
                     isTarget ? ACCENT : WHITE, o.kind.label() + " · " + o.status.label() + " · " + o.describe(), right,
-                    Texts.statusColor(o.status), () -> minecraft.gui.setScreen(new ObjectScreen(this, o.id))));
+                    Texts.statusColor(o.status), () -> Ui.open(minecraft, new ObjectScreen(this, o.id))));
         }
         if (hidden > 0) rows.add(new Rows.Row(0, hidden + " hidden by the filters above", DIM, null, null, 0, null));
         if (list.isEmpty()) rows.empty = "Everything here is hidden by the filters.";
@@ -145,17 +146,9 @@ public final class PlannerScreen extends BaseScreen {
         return new double[] {(b.x0() + b.x1() + 1) / 2.0, (b.z0() + b.z1() + 1) / 2.0};
     }
 
-    private static double dist(PlanObject o, Vec3 pos) {
-        var b = o.bounds();
-        if (b == null) return Double.MAX_VALUE;
-        double dx = Math.max(0, Math.max(b.x0() - pos.x, pos.x - (b.x1() + 1)));
-        double dz = Math.max(0, Math.max(b.z0() - pos.z, pos.z - (b.z1() + 1)));
-        return Math.hypot(dx, dz);
-    }
-
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
-        super.extractRenderState(g, mouseX, mouseY, a);
+    protected void draw(Gfx g, int mouseX, int mouseY) {
+        super.draw(g, mouseX, mouseY);
         title(g, null);
         int l = left(), w = panelW(), y = 34;
         // account line

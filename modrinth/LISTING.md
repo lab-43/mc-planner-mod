@@ -32,7 +32,7 @@ The summary repeats neither the name nor any formatting (Modrinth rules, section
 | Links → Source | `https://github.com/lab-43/mc-planner-mod` |
 | Links → Wiki | `https://www.mc-planner.com/academy/mod?ref=modrinth` |
 | Links → Discord | leave empty (no server yet) |
-| Links → Donation | Ko-fi: `https://ko-fi.com/lab43` |
+| Links → Donation | none (owner, 12 Nov 2026: no Ko-fi) |
 
 ## 3 · Gallery
 
@@ -68,7 +68,7 @@ These are mandatory since 27 Sept 2026 (Modrinth rules, sections 5.9 and 6). Set
 Once a version with crash reports is out (0.2.1 or later, "Unreleased" in CHANGELOG.md), add to telemetry: *"Crash
 reports, opt-in: sent to auth.lab43.dev only when you press Send to Lab43 on the Crash report screen."*
 
-## 5 · The first version (0.2.0)
+## 5 · The first version (1.0.0)
 
 Modrinth needs a version before you can submit. Upload it through the release pipeline, so every later release does
 the same thing:
@@ -77,13 +77,14 @@ the same thing:
    *Create versions*. Expiry: 1 year.
 2. Double-click `tools\release-mod-setup.cmd` → answer **y** at "4. Modrinth" → paste the token and the slug
    (`mc-planner`). It saves `MODRINTH_ID`, `MODRINTH_SLUG` and the secret `MODRINTH_TOKEN` in the public repo.
-3. github.com/lab-43/mc-planner-mod → **Actions** → **Publish** → **Run workflow** → tag `v0.2.0`. It uploads the jar
-   from the GitHub release as version `0.2.0+mc26.2`, channel **Beta**, Fabric, Minecraft 26.2, Fabric API required,
-   Mod Menu optional, with the notes from the release.
+3. github.com/lab-43/mc-planner-mod → **Actions** → **Publish** → **Run workflow** → tag `v1.0.0`. It uploads the
+   jars from the GitHub release, each as a version of its own (`1.0.0+mc26.4`, `1.0.0+mc26.3`, `1.0.0+mc26.2`,
+   `1.0.0+mc1.21.11`), channel **Release**, Fabric, Fabric API required, Mod Menu optional, with the notes from the release.
 
-By hand instead: Versions → **Create version** → the jar from https://github.com/lab-43/mc-planner-mod/releases/tag/v0.2.0,
-version number `0.2.0+mc26.2`, name `MC Planner 0.2.0`, channel Beta, loader Fabric, game version 26.2, dependencies
-Fabric API (required) and Mod Menu (optional), changelog = the "0.2.0" section of `CHANGELOG.md`.
+By hand instead: Versions → **Create version** → for each jar of https://github.com/lab-43/mc-planner-mod/releases/tag/v1.0.0:
+version number `1.0.0+mc26.4`, name `MC Planner 1.0.0 for Minecraft 26.4`, channel Release, loader Fabric, game versions as
+in its `versions/<minecraft>/gradle.properties` (`game_versions`), dependencies Fabric API (required) and Mod Menu
+(optional), changelog = the "1.0.0" section of `CHANGELOG.md`.
 
 ## 6 · Submit for review
 
@@ -106,10 +107,10 @@ Fabric API (required) and Mod Menu (optional), changelog = the "0.2.0" section o
 > without an account; shared worlds need a free account and an invite.
 >
 > **Source:** https://github.com/lab-43/mc-planner-mod (AGPL-3.0). The jar is built there by GitHub Actions from that
-> code (Release workflow, tag v0.3.0).
+> code (Release workflow, tag v1.0.0).
 >
 > **To try it:** make a free account at https://auth.lab43.dev with an email address you can read (sign-in is by a 6-digit code), then open this invite to our demo
-> world: `<INVITE LINK>`. In Minecraft 26.2 with Fabric API, press J → Sign in, then pick `<WORLD NAME>`. You don't
+> world: `<INVITE LINK>`. In Minecraft 26.4, 26.3, 26.2 or 1.21.11 with Fabric API, press J → Sign in, then pick `<WORLD NAME>`. You don't
 > need to buy anything.
 >
 > **AI use:** the code was written with an AI coding assistant under our direction; we designed and tested it and made

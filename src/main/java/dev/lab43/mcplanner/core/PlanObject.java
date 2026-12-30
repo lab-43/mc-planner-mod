@@ -121,6 +121,15 @@ public final class PlanObject {
         return Geometry.bounds(footprint());
     }
 
+    /**
+     * How far a player at (x, z) is from the object's nearest edge (0 inside): the one distance shown everywhere, and
+     * what "nearest first" sorts by.
+     */
+    public double distanceTo(double x, double z) {
+        Bounds b = bounds();
+        return b == null ? Double.MAX_VALUE : b.distanceTo(x, z);
+    }
+
     /** Block counts (cached). */
     public PlanCounts counts() {
         PlanCounts c = counts;

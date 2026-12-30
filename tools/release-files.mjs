@@ -3,15 +3,16 @@
  * The files of a mod release, made by the release build after `./gradlew build` (public repo, .github/workflows):
  *
  *   node tools/release-files.mjs v0.2.0     → build/release/mod.json  (what the website reads: version, Minecraft
- *                                              versions, file + checksums, notes)
+ *                                              versions, one file for each + checksums, notes)
  *                                             build/release/notes.md   (the GitHub release text)
- *                                             prints the jar's path
+ *                                             prints the jars' paths, one per line
  *
+ * One jar per Minecraft version: every folder in versions/ (settings.gradle builds the same ones).
  * The version comes from gradle.properties and must match the tag; the notes from CHANGELOG.md ("## 0.2.0 — date").
  * Plain Node, no packages: it runs in the public mod repo, where nothing of the monorepo exists.
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -49,29 +50,46 @@ export function channel(version) {
   return "release";
 }
 
-/** the manifest the website reads (its /mod page, from releases/latest/download/mod.json) */
-export function buildManifest({ props, tag, repo, jar, notes, modrinth = null, date = new Date() }) {
-  const version = props.mod_version;
-  const mc = props.minecraft_version;
-  return {
-    version,
-    tag,
-    channel: channel(version),
-    date: date.toISOString(),
-    minecraft: [mc],
-    loader: "fabric",
-    requires: {
-      fabricLoader: `>=${props.loader_version}`,
-      fabricApi: `>=${String(props.fabric_api_version).split("+")[0]}`,
-      java: 25,
-    },
-    file: {
+/** "26.4.1" against "1.21.11": the newer one first */
+export function newestFirst(a, b) {
+  const x = a.split(".").map(Number), y = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (y[i] ?? 0) - (x[i] ?? 0);
+  return 0;
+}
+
+/**
+ * The manifest the website reads (its /mod page, from releases/latest/download/mod.json).
+ * `builds`: one per Minecraft version, { props: versions/<mc>/gradle.properties, jar: { name, size, sha1, sha512 } }.
+ * `files` is newest Minecraft first; `file` (the newest one's) stays for a website that only knows one.
+ */
+export function buildManifest({ version, tag, repo, builds, notes, modrinth = null, date = new Date() }) {
+  const files = [...builds].sort((a, b) => newestFirst(a.props.minecraft_version, b.props.minecraft_version)).map(({ props, jar }) => {
+    const versions = props.game_versions.split(",").map((v) => v.trim());
+    return {
+      label: versions[0],
+      minecraft: versions,
+      requires: {
+        fabricLoader: `>=${props.loader_min}`,
+        fabricApi: `>=${props.fabric_api_min}`,
+        java: Number(props.java_version),
+      },
       name: jar.name,
       url: `https://github.com/${repo}/releases/download/${tag}/${encodeURIComponent(jar.name)}`,
       size: jar.size,
       sha1: jar.sha1,
       sha512: jar.sha512,
-    },
+    };
+  });
+  const { name, url, size, sha1, sha512 } = files[0];
+  return {
+    version,
+    tag,
+    channel: channel(version),
+    date: date.toISOString(),
+    minecraft: files.map((f) => f.label),
+    loader: "fabric",
+    files,
+    file: { name, url, size, sha1, sha512 },
     notes,
     page: `https://github.com/${repo}/releases/tag/${tag}`,
     ...(modrinth ? { modrinth } : {}),
@@ -83,10 +101,18 @@ export function releaseBody(m) {
   return [
     m.notes,
     "",
-    "**What you need:** Minecraft: Java Edition " + m.minecraft.join(", ") + " with Fabric Loader and Fabric API, and a plan from MC Planner: a plan file (no account needed) or a shared world you're in (a free Lab43 account). The mod is free for everybody and checks no MC Planner plan.",
+    "**Take the file for your Minecraft version.** You also need Fabric Loader and Fabric API for it, and a plan from MC Planner: a plan file (no account needed) or a shared world you're in (a free Lab43 account). The mod is free for everybody and checks no MC Planner plan.",
     "",
     ...(m.modrinth ? [`Get it on Modrinth: ${m.modrinth}`, ""] : []),
-    `SHA-512 \`${m.file.sha512}\``,
+    "| Minecraft | File |",
+    "| --- | --- |",
+    ...m.files.map((f) => `| ${f.minecraft.join(", ")} | [${f.name}](${f.url}) |`),
+    "",
+    "<details><summary>SHA-512</summary>",
+    "",
+    ...m.files.map((f) => `- ${f.name}: \`${f.sha512}\``),
+    "",
+    "</details>",
     "",
     "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.",
   ].join("\n");
@@ -102,24 +128,32 @@ function main(tag) {
   if (tag !== `v${version}`) die(`the tag ${tag} doesn't match mod_version ${version} in gradle.properties`);
   const notes = changelogNotes(version, readFileSync(join(ROOT, "CHANGELOG.md"), "utf8"));
   if (!notes) die(`CHANGELOG.md has no "## ${version}" section (run pnpm release:mod in the monorepo)`);
-  const name = `${props.archives_base_name}-${version}+mc${props.minecraft_version}.jar`;
-  const path = join(ROOT, "build", "libs", name);
-  if (!existsSync(path)) die(`${path} is missing — did ./gradlew build run?`);
-  const bytes = readFileSync(path);
-  const jar = {
-    name,
-    size: statSync(path).size,
-    sha1: createHash("sha1").update(bytes).digest("hex"),
-    sha512: createHash("sha512").update(bytes).digest("hex"),
-  };
+  const builds = readdirSync(join(ROOT, "versions"), { withFileTypes: true }).filter((d) => d.isDirectory() && existsSync(join(ROOT, "versions", d.name, "gradle.properties"))).map((d) => {
+    const own = parseProperties(readFileSync(join(ROOT, "versions", d.name, "gradle.properties"), "utf8"));
+    const name = `${props.archives_base_name}-${version}+mc${own.minecraft_version}.jar`;
+    const path = join(ROOT, "build", "libs", name);
+    if (!existsSync(path)) die(`${path} is missing — did ./gradlew build run?`);
+    const bytes = readFileSync(path);
+    return {
+      props: own,
+      path,
+      jar: {
+        name,
+        size: statSync(path).size,
+        sha1: createHash("sha1").update(bytes).digest("hex"),
+        sha512: createHash("sha512").update(bytes).digest("hex"),
+      },
+    };
+  });
+  if (!builds.length) die("no Minecraft versions in versions/");
   const repo = process.env.GITHUB_REPOSITORY || "lab-43/mc-planner-mod";
   const slug = process.env.MODRINTH_SLUG;
-  const m = buildManifest({ props, tag, repo, jar, notes, modrinth: slug ? `https://modrinth.com/mod/${slug}` : null });
+  const m = buildManifest({ version, tag, repo, builds, notes, modrinth: slug ? `https://modrinth.com/mod/${slug}` : null });
   const out = join(ROOT, "build", "release");
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, "mod.json"), JSON.stringify(m, null, 2) + "\n");
   writeFileSync(join(out, "notes.md"), releaseBody(m) + "\n");
-  console.log(path);
+  console.log(builds.map((b) => b.path).join("\n"));
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main(process.argv[2]);

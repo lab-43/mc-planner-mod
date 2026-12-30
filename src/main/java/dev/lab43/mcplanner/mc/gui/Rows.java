@@ -3,8 +3,9 @@ package dev.lab43.mcplanner.mc.gui;
 import java.util.ArrayList;
 import java.util.List;
 
+import dev.lab43.mcplanner.mc.compat.Gfx;
+
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /** A plain scrolling list of two-line rows (title + detail, a colour swatch, something on the right), clickable. */
 final class Rows {
@@ -32,7 +33,7 @@ final class Rows {
         return Math.max(0, items.size() * ROW_H - h);
     }
 
-    void extract(GuiGraphicsExtractor g, Font font, int mx, int my) {
+    void extract(Gfx g, Font font, int mx, int my) {
         g.fill(x - 1, y - 1, x + w + 1, y + h + 1, 0x40000000);
         if (items.isEmpty()) {
             int ty = y + 8;

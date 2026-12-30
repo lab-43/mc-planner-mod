@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "mcplanner-gametest",
+  "version": "1.0.0",
+  "name": "MC Planner game test",
+  "environment": "client",
+  "entrypoints": {
+    "fabric-client-gametest": ["dev.lab43.mcplanner.mc.InGameTest"]
+  },
+  "depends": {
+    "mcplanner": "*"
+  }
+}

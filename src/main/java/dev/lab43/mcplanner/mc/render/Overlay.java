@@ -8,12 +8,18 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 import dev.lab43.mcplanner.core.Kind;
+import dev.lab43.mcplanner.core.LabelSpace;
 import dev.lab43.mcplanner.core.ModConfig;
 import dev.lab43.mcplanner.core.PlanObject;
 import dev.lab43.mcplanner.core.Status;
+import dev.lab43.mcplanner.mc.BuildChests;
 import dev.lab43.mcplanner.mc.Planner;
 import dev.lab43.mcplanner.mc.Schematics;
 import dev.lab43.mcplanner.mc.Texts;
+import dev.lab43.mcplanner.mc.compat.Blocks;
+import dev.lab43.mcplanner.mc.compat.FrameIn;
+import dev.lab43.mcplanner.mc.compat.FrameOut;
+import dev.lab43.mcplanner.mc.compat.Hooks;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -41,8 +47,6 @@ import net.minecraft.world.phys.Vec3;
 
 import org.joml.Vector3fc;
 
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionContext;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 
 /**
  * Draws the plan into the world: paths as tiles on the ground, areas as an outline that follows the terrain (and a
@@ -125,6 +129,11 @@ public final class Overlay {
     public Overlay(Planner planner) {
         this.planner = planner;
         this.materials = new Materials(planner.mc);
+    }
+
+    /** the block atlas the fills are drawn with (the wand's ghost uses it too) */
+    Identifier atlas() {
+        return materials.atlas();
     }
 
     // ------------------------------------------------------------------ shapes
@@ -216,7 +225,7 @@ public final class Overlay {
     // ------------------------------------------------------------------ per frame
 
     /** End of level extraction: read the world (heights), cull, and prepare this frame's drawing. */
-    public void extract(LevelExtractionContext ctx) {
+    public void extract(FrameIn ctx) {
         pending = null;
         try {
             Frame out = new Frame();
@@ -231,7 +240,7 @@ public final class Overlay {
      * Right before Minecraft collects this frame's gizmos (LevelRenderEvents.BEFORE_GIZMOS): adds the lines and label
      * texts as gizmos and submits the fills and label backdrops as custom geometry.
      */
-    public void submit(LevelRenderContext ctx) {
+    public void submit(FrameOut ctx) {
         Frame f = pending;
         pending = null;
         if (f == null) return;
@@ -247,15 +256,15 @@ public final class Overlay {
         }
     }
 
-    private void submitGeometry(LevelRenderContext ctx, Frame f) {
+    private void submitGeometry(FrameOut ctx, Frame f) {
         if (f.fills.isEmpty() && f.backdrops.isEmpty()) return;
-        SubmitNodeCollector out = ctx.submitNodeCollector();
-        PoseStack poses = ctx.poseStack();
-        Vec3 cam = ctx.levelState().cameraRenderState.pos;
+        SubmitNodeCollector out = ctx.out();
+        PoseStack poses = ctx.poses();
+        Vec3 cam = ctx.camera();
         double cx = cam.x, cy = cam.y, cz = cam.z;
         // banner patterns: translucent, entity vertex layout, no depth write (so water, glass and our own lines behind a
         // fill still show) — and shader packs know how to draw them
-        RenderType atlasType = RenderTypes.bannerPattern(materials.atlas()), whiteType = RenderTypes.bannerPattern(WHITE);
+        RenderType atlasType = Hooks.translucent(materials.atlas()), whiteType = Hooks.translucent(WHITE);
         List<FillDraw> fills = f.fills;
         for (boolean atlas : new boolean[] {true, false}) {
             boolean any = false;
@@ -276,7 +285,7 @@ public final class Overlay {
             List<Backdrop> list = new ArrayList<>();
             for (Backdrop b : f.backdrops) if (b.onTop() == onTop) list.add(b);
             if (list.isEmpty()) continue;
-            out.submitCustomGeometry(poses, onTop ? RenderTypes.textBackgroundSeeThrough() : RenderTypes.textBackground(), (pose, vc) -> {
+            out.submitCustomGeometry(poses, onTop ? RenderTypes.textSeeThrough(WHITE) : RenderTypes.text(WHITE), (pose, vc) -> {
                 try {
                     for (Backdrop b : list) backdrop(pose, vc, b, cx, cy, cz);
                 } catch (RuntimeException e) {
@@ -286,13 +295,15 @@ public final class Overlay {
         }
     }
 
-    /** a label backdrop, wound to face the camera (the text background pipeline culls back faces) */
+    /** a label backdrop, wound to face the camera (the text pipelines cull back faces) */
     private static void backdrop(PoseStack.Pose pose, VertexConsumer vc, Backdrop b, double cx, double cy, double cz) {
         Vec3 n = b.b().subtract(b.a()).cross(b.d().subtract(b.a()));
         boolean facing = n.dot(new Vec3(cx, cy, cz).subtract(b.a())) >= 0;
         Vec3[] corners = facing ? new Vec3[] {b.a(), b.b(), b.c(), b.d()} : new Vec3[] {b.a(), b.d(), b.c(), b.b()};
-        for (Vec3 v : corners) {
-            vc.addVertex(pose, (float) (v.x - cx), (float) (v.y - cy), (float) (v.z - cz)).setColor(b.argb()).setLight(Paint.FULL_BRIGHT);
+        for (int i = 0; i < 4; i++) {
+            Vec3 v = corners[i];
+            vc.addVertex(pose, (float) (v.x - cx), (float) (v.y - cy), (float) (v.z - cz)).setColor(b.argb())
+                    .setUv(i < 2 ? 0 : 1, i == 0 || i == 3 ? 0 : 1).setLight(Paint.FULL_BRIGHT);
         }
     }
 
@@ -304,7 +315,7 @@ public final class Overlay {
         warned = true;
     }
 
-    private void prepare(LevelExtractionContext ctx, Frame out) {
+    private void prepare(FrameIn ctx, Frame out) {
         ModConfig c = planner.config;
         PlanObject target = planner.navTarget();
         if (!c.overlay && target == null) return;
@@ -314,7 +325,7 @@ public final class Overlay {
         Camera cam = ctx.camera();
         if (level == null || cam == null) return;
         Vec3 eye = cam.position();
-        Frustum frustum = cam.getCullFrustum();
+        Frustum frustum = ctx.frustum();
         long now = Util.getMillis();
         materials.check();
         Paint paint = materials.paint(level, c.textures);
@@ -425,7 +436,7 @@ public final class Overlay {
         }
 
         ghostsInView = ghostsSeen;
-        if (c.labels || target != null) prepareLabels(labelled, eye, cam, c, target, out);
+        prepareLabels(labelled, eye, cam, c, target, out);
         if (target != null) prepareGuide(target, out);
 
         if (now - prunedAt > 5_000) { // forget meshes of objects we haven't been near for a while
@@ -439,7 +450,6 @@ public final class Overlay {
      * (leaves don't count), or NONE when its chunk isn't loaded. Under a ceiling (the Nether) the heightmap would give
      * the roof, so there we look down from around the player's head instead.
      */
-    @SuppressWarnings("deprecation") // blocksMotion(): the same test vanilla's heightmaps use
     private static Heights terrainHeights(ClientLevel level, Vec3 eye) {
         var chunks = level.getChunkSource();
         int minY = level.getMinY();
@@ -459,7 +469,7 @@ public final class Overlay {
             boolean openAbove = false;
             for (int y = top, stop = Math.max(minY, top - 48); y >= stop; y--) {
                 BlockState st = ch.getBlockState(pos.set(x, y, z));
-                boolean solid = st.blocksMotion() || !st.getFluidState().isEmpty();
+                boolean solid = Blocks.blocksMotion(st) || !st.getFluidState().isEmpty();
                 if (solid && openAbove) return y + 1;
                 openAbove = !solid;
             }
@@ -731,35 +741,63 @@ public final class Overlay {
 
     // ------------------------------------------------------------------ labels & navigation
 
+    /** one font pixel of a chest's label, in blocks, and how far apart its lines are */
+    private static final float CHEST_SCALE = 0.34f;
+    private static final int LINE = 11;
+
     private void prepareLabels(List<Entry> labelled, Vec3 eye, Camera cam, ModConfig c, PlanObject target, Frame out) {
         Minecraft mc = planner.mc;
         Vector3fc up = cam.upVector(), left = cam.leftVector(), fwd = cam.forwardVector();
+        LabelSpace space = new LabelSpace();
+        // the chests' first: they are read from close by, and the objects' labels make room for them
+        if (c.overlay) for (BuildChests.Label l : planner.chests.labels(eye)) {
+            double px = CHEST_SCALE / 16.0;
+            int n = l.lines().size(), w = 0;
+            for (String t : l.lines()) w = Math.max(w, mc.font.width(t));
+            double halfW = (w / 2.0 + 3) * px, topY = ((n - 1) * LINE + 2) * px, botY = -(LINE - 1) * px;
+            Vec3 rel = l.at().subtract(eye);
+            double depth = dot(rel, fwd);
+            if (depth > 0.1) space.take(dot(rel, left) / depth, dot(rel, up) / depth, halfW / depth, topY / depth, botY / depth);
+            backdrop(out, l.at(), left, up, fwd, halfW, topY, botY, 0x90000000, true);
+            List<Vec3> at = new ArrayList<>();
+            for (int i = 0; i < n; i++) at.add(offset(l.at(), left, up, 0, ((n - 1 - i) * LINE + 1) * px));
+            out.gizmos.add(() -> {
+                for (int i = 0; i < n; i++) {
+                    int color = i == 0 ? 0xFFFFC857 : i == 1 ? 0xFFC8C8C8 : 0xFFFFFFFF;
+                    Gizmos.billboardText(l.lines().get(i), at.get(i), TextGizmo.Style.forColorAndCentered(color).withScale(CHEST_SCALE)).setAlwaysOnTop();
+                }
+            });
+        }
         int shown = 0;
         for (Entry e : labelled) {
             Shape s = e.shape;
             boolean isTarget = target != null && target.id.equals(s.o.id);
             if (!c.labels && !isTarget) continue;
-            Vec3 at = new Vec3(s.labelX, e.labelY, s.labelZ);
-            double d = at.distanceTo(eye);
+            Vec3 middle = new Vec3(s.labelX, e.labelY, s.labelZ);
+            double d = middle.distanceTo(eye);
             if (!isTarget && (d > c.labelDistance || shown >= MAX_LABELS)) continue;
-            shown++;
             String name = Texts.ellipsize(s.o.name.isBlank() ? s.o.kind.label() : s.o.name, 40);
             Schematics.Entry se = planner.schematics.get(s.o.schematic);
-            String sub = s.o.kind.label() + " · " + s.o.status.label() + " · " + Texts.distance(d)
+            String sub = s.o.kind.label() + " · " + s.o.status.label() + " · " + Texts.distance(s.distanceTo(eye.x, eye.z))
                     + (se != null && se.state == Schematics.State.MISSING ? " · schematic file missing" : "");
             float scale = (float) Math.min(4.0, 0.4 * Math.max(1.0, d / 12.0));
             double px = scale / 16.0; // one font pixel in blocks
             int widthPx = Math.max(mc.font.width(name), mc.font.width(sub));
             boolean onTop = c.labelsThroughWalls || isTarget;
-
-            // dark backdrop behind both lines (slightly further from the camera than the text)
             double halfW = (widthPx / 2.0 + 3) * px, topY = 12 * px, botY = -11 * px;
-            Vec3 back = at.add(fwd.x() * 0.03, fwd.y() * 0.03, fwd.z() * 0.03);
-            Vec3 a = offset(back, left, up, halfW, topY), b = offset(back, left, up, -halfW, topY);
-            Vec3 cc = offset(back, left, up, -halfW, botY), dd = offset(back, left, up, halfW, botY);
+
+            // over the labels that are there already (the nearer ones); no room: left out, it shows once you turn or walk
+            Vec3 rel = middle.subtract(eye);
+            double depth = dot(rel, fwd), lift = 0;
+            if (depth > 0.1) {
+                lift = space.place(dot(rel, left) / depth, dot(rel, up) / depth, halfW / depth, topY / depth, botY / depth, isTarget) * depth;
+                if (Double.isNaN(lift)) continue;
+            }
+            shown++;
+            Vec3 at = offset(middle, left, up, 0, lift);
+            backdrop(out, at, left, up, fwd, halfW, topY, botY, 0x70000000, onTop);
             int nameColor = isTarget ? 0xFFFFE680 : 0xFFFFFFFF;
             Vec3 namePos = offset(at, left, up, 0, 11 * px), subPos = offset(at, left, up, 0, -1 * px);
-            out.backdrops.add(new Backdrop(a, b, cc, dd, 0x70000000, onTop));
             out.gizmos.add(() -> {
                 GizmoProperties p1 = Gizmos.billboardText(name, namePos, TextGizmo.Style.forColorAndCentered(nameColor).withScale(scale));
                 GizmoProperties p2 = Gizmos.billboardText(sub, subPos, TextGizmo.Style.forColorAndCentered(0xFFC8C8C8).withScale(scale));
@@ -769,6 +807,17 @@ public final class Overlay {
                 }
             });
         }
+    }
+
+    /** the dark backdrop behind a label's lines (slightly further from the camera than the text) */
+    private static void backdrop(Frame out, Vec3 at, Vector3fc left, Vector3fc up, Vector3fc fwd, double halfW, double topY, double botY, int argb, boolean onTop) {
+        Vec3 back = at.add(fwd.x() * 0.03, fwd.y() * 0.03, fwd.z() * 0.03);
+        out.backdrops.add(new Backdrop(offset(back, left, up, halfW, topY), offset(back, left, up, -halfW, topY),
+                offset(back, left, up, -halfW, botY), offset(back, left, up, halfW, botY), argb, onTop));
+    }
+
+    private static double dot(Vec3 a, Vector3fc b) {
+        return a.x * b.x() + a.y * b.y() + a.z * b.z();
     }
 
     private static Vec3 offset(Vec3 p, Vector3fc left, Vector3fc up, double l, double u) {

@@ -2,7 +2,7 @@ See your [MC Planner](https://www.mc-planner.com/mod?ref=modrinth) plans inside 
 
 > **What you need**
 >
-> - Minecraft: Java Edition **26.2** with **Fabric Loader** and **Fabric API**
+> - Minecraft: Java Edition **26.4, 26.3, 26.2 or 1.21.11** with **Fabric Loader** and **Fabric API**
 > - A plan from the [MC Planner app](https://www.mc-planner.com?ref=modrinth): a plan file (`.mcplan`, no account needed), or a shared world you're in (a free Lab43 account)
 >
 > The mod is free and works the same for everybody. It never checks whether you have an MC Planner plan.
@@ -22,6 +22,8 @@ See your [MC Planner](https://www.mc-planner.com/mod?ref=modrinth) plans inside 
 ## Find it, build it, tick it off
 
 - Pick something from the list, nearest first. A line, a beam and the HUD's arrow lead you there.
+- **Build it** lists every block a schematic building still needs, and marks in the world where each one goes. A chest can keep track of it, or, in worlds you host, build it from what you put in.
+- In creative mode, `/mcplanner wand` places whole builds: your own schematic files or the free ones from mc-planner.com, with a ghost preview and undo.
 - Set its status (Idea, Planned, In progress, Done) or drop a marker where you stand. Your friends see it in the MC Planner app at once.
 - The last copy of each plan stays on your computer, so the overlay works offline too.
 
@@ -37,23 +39,24 @@ See your [MC Planner](https://www.mc-planner.com/mod?ref=modrinth) plans inside 
 | --- | --- |
 | **J** | The MC Planner menu: account, plan, display, filters, and the objects near you |
 | **N** | Shows or hides the plan |
-| `/mcplanner` | Opens the menu. Also: `reload`, `toggle`, `list`, `goto <name>`, `stop`, `marker [name]`, `status <idea\|planned\|in_progress\|done>` |
+| `/mcplanner` | Opens the menu. Also: `reload`, `toggle`, `list`, `goto <name>`, `stop`, `marker [name]`, `status <idea\|planned\|in_progress\|done>`, `wand`, `undo` |
 | Mod Menu | **Configure** opens the MC Planner menu (Mod Menu is optional) |
 
 More in the guide: [keys and commands](https://www.mc-planner.com/academy/mod/keys-commands?ref=modrinth), [the overlay](https://www.mc-planner.com/academy/mod/overlay?ref=modrinth), [schematic ghost blocks](https://www.mc-planner.com/academy/mod/schematics?ref=modrinth).
 
 ## Compatibility
 
-- **Client-side only.** It works in singleplayer and on any server, and the server needs nothing. It only draws on your screen: it never places or breaks blocks, and other players don't see it.
+- **Client-side only.** It works in singleplayer and on any server, and the server needs nothing. It draws on your screen, and other players don't see it. It changes blocks only when you tell it to, with a building chest or the creative wand, and only in worlds you host: never on a server.
 - **Sodium** works. **Iris shader packs** work too: the plan's fills, lines and labels still show. See [shaders and performance](https://www.mc-planner.com/academy/mod/shaders-performance?ref=modrinth).
 - **Minecraft 26.2** for now. Older versions are coming. There's no version for Forge, NeoForge or Bedrock.
 
 ## Privacy and network
 
-The mod talks to two servers, and nothing else:
+The mod talks to these servers, and nothing else:
 
 - **auth.lab43.dev** when you sign in: a request for a sign-in code, with a device name like "Minecraft 26.2 · Windows" so you recognise it in your account.
 - **app.mc-planner.com** while you're signed in: your sign-in key and the mod and Minecraft version. It gets your account's name, your shared worlds and the plan you picked (every 10 seconds in a world it asks whether anything changed), and it sends the statuses and markers you set.
+- **www.mc-planner.com** when you open **Marketplace** in the wand's library (the public list of builds, and the file of the free build you pick), and when a build from mc-planner.com is in your plan and its file isn't on your computer. The files are kept in the profile's `schematics/MC Planner` folder. No sign-in key goes with it.
 
 It reads plan files (in `Documents\MC Planner` and the profile's `mcplanner/plans` folder) and, to find a schematic by its fingerprint, the schematic files in the profile's `schematics` folder, your Downloads, your Desktop and `Documents\MC Planner`. It never uploads them. Your sign-in key is kept in `.lab43` in your user folder, outside the modpack, so sharing a modpack never shares it. No analytics.
 

@@ -316,6 +316,12 @@ public final class PlanSync {
                     refetch = true;
                 } else {
                     touchCache(room);
+                    if (meta != null && meta.fromCache()) { // the server says the saved copy is the newest: it's live now
+                        PlanResponse m = meta;
+                        meta = new PlanResponse(false, plan, m.etag(), m.role(), m.paused(), m.canEdit(), m.name(), pollSeconds, m.raw(), false);
+                        PlanResponse live = meta;
+                        post(() -> listener.onPlan(live.plan(), live));
+                    }
                 }
             } else if (seq != localSeq) {
                 refetch = true; // started before a local change: this answer may not have it yet

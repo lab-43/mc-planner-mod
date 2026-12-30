@@ -10,22 +10,17 @@ import java.util.Set;
 import dev.lab43.mcplanner.core.Schematic;
 import dev.lab43.mcplanner.core.SchematicInfo;
 import dev.lab43.mcplanner.mc.Planner;
+import dev.lab43.mcplanner.mc.compat.Blocks;
+import dev.lab43.mcplanner.mc.compat.Models;
+import dev.lab43.mcplanner.mc.compat.Quad;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.color.block.BlockTintSource;
-import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.block.BlockStateModelSet;
-import net.minecraft.client.renderer.block.FluidModel;
-import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
-import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
-import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Mirror;
@@ -34,8 +29,6 @@ import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.level.material.FluidState;
-
-import org.joml.Vector3fc;
 
 /**
  * A schematic building's blocks as see-through "ghost" blocks with the game's own block models — like the app shows
@@ -47,7 +40,7 @@ import org.joml.Vector3fc;
  * thousand blocks per frame. Ghost blocks are a hair bigger than real ones (0.2 %), so where the world has a different
  * block their faces lie in front of it instead of flickering with it.
  */
-final class Ghost {
+public final class Ghost {
     /** properties that follow from neighbours or use, not from how a block was placed: ignored for "already built" */
     private static final Set<String> LOOSE = Set.of("shape", "north", "east", "south", "west", "up", "down", "distance", "persistent",
             "snowy", "waterlogged", "power", "powered", "occupied", "honey_level", "age", "moisture", "stage", "lit", "open", "in_wall",
@@ -111,12 +104,12 @@ final class Ghost {
     }
 
     /** the same block, placed the same way (properties that follow from neighbours or use don't count) */
-    static boolean matches(BlockState world, BlockState want) {
+    public static boolean matches(BlockState world, BlockState want) {
         if (world == want) return true;
         if (world.getBlock() != want.getBlock()) {
             // water / lava placed by the schematic: any of it counts
             FluidState wf = want.getFluidState(), f = world.getFluidState();
-            return !wf.isEmpty() && want.getRenderShape() == RenderShape.INVISIBLE && !f.isEmpty() && f.getType().isSame(wf.getType());
+            return !wf.isEmpty() && want.getRenderShape() == RenderShape.INVISIBLE && !f.isEmpty() && Blocks.sameFluid(f, wf);
         }
         for (Property<?> prop : want.getProperties()) {
             if (LOOSE.contains(prop.getName()) || !world.hasProperty(prop)) continue;
@@ -133,7 +126,7 @@ final class Ghost {
                        ClientLevel level, Minecraft mc) {
         Placement pl = new Placement(s.w, s.l, ref.turns(), ref.mirror(), x0, y0, z0);
         BlockState[] states = states(s.palette, ref.turns(), ref.mirror());
-        BlockStateModelSet models = mc.getModelManager().getBlockStateModelSet();
+        Models models = new Models(mc);
         BlockPos centre = new BlockPos(x0 + pl.worldW() / 2, y0 + s.h / 2, z0 + pl.worldL() / 2);
         Map<Long, Integer> tints = new HashMap<>();
         Direction[] dirs = Direction.values();
@@ -143,7 +136,8 @@ final class Ghost {
 
         List<Long> posList = new ArrayList<>();
         List<BlockState> wantList = new ArrayList<>();
-        List<BlockStateModelPart> parts = new ArrayList<>();
+        List<List<Quad>> faces = new ArrayList<>(); // by direction, and those no neighbour hides
+        for (int d = 0; d <= dirs.length; d++) faces.add(new ArrayList<>());
         BlockState[] around = new BlockState[dirs.length];
         RandomSource random = RandomSource.create();
         for (int y = 0; y < s.h; y++) {
@@ -158,26 +152,20 @@ final class Ghost {
                         around[d] = n == 0 ? null : states[n];
                     }
                     int wx = pl.worldX(x, z), wy = y0 + y, wz = pl.worldZ(x, z);
-                    int light = LightCoordsUtil.pack(Math.min(15, Math.max(0, st.getLightEmission())), 15);
+                    int light = Models.light(Math.min(15, Math.max(0, st.getLightEmission())), 15);
                     int group = posList.size();
                     int before = m.size();
                     m.group(group);
                     FluidState fluid = st.getFluidState();
                     if (st.getRenderShape() == RenderShape.INVISIBLE) {
-                        if (!fluid.isEmpty()) fluid(m, st, fluid, around, dirs, wx, wy, wz, idx, tints, rgbCast, alpha, light, atlas, level, centre, mc);
+                        if (!fluid.isEmpty()) fluid(m, st, fluid, around, dirs, wx, wy, wz, idx, tints, rgbCast, alpha, light, atlas, level, centre, models);
                     } else {
-                        BlockStateModel model = models.get(st);
-                        if (model != null && model != models.missingModel()) {
-                            parts.clear();
-                            random.setSeed(st.getSeed(new BlockPos(wx, wy, wz)));
-                            model.collectParts(random, parts);
-                            for (BlockStateModelPart part : parts) {
-                                for (int d = 0; d < dirs.length; d++) {
-                                    BlockState n = around[d];
-                                    if (n != null && !Block.shouldRenderFace(st, n, dirs[d])) continue;
-                                    for (BakedQuad q : part.getQuads(dirs[d])) quad(m, q, st, wx, wy, wz, idx, tints, rgbCast, alpha, light, atlas, level, centre, mc);
-                                }
-                                for (BakedQuad q : part.getQuads(null)) quad(m, q, st, wx, wy, wz, idx, tints, rgbCast, alpha, light, atlas, level, centre, mc);
+                        random.setSeed(st.getSeed(new BlockPos(wx, wy, wz)));
+                        if (models.faces(st, random, faces)) {
+                            for (int d = 0; d <= dirs.length; d++) {
+                                BlockState n = d < dirs.length ? around[d] : null;
+                                if (n != null && !Block.shouldRenderFace(st, n, dirs[d])) continue;
+                                for (Quad q : faces.get(d)) quad(m, q, st, wx, wy, wz, idx, tints, rgbCast, alpha, light, atlas, level, centre, models);
                             }
                         }
                     }
@@ -194,19 +182,11 @@ final class Ghost {
         return new Ghost(pos, wantList.toArray(new BlockState[0]));
     }
 
-    private static void quad(Mesh m, BakedQuad q, BlockState st, int wx, int wy, int wz, int idx, Map<Long, Integer> tints,
-                             int rgbCast, float alpha, int light, Identifier atlas, ClientLevel level, BlockPos centre, Minecraft mc) {
-        var info = q.materialInfo();
-        TextureAtlasSprite sprite = info.sprite();
-        if (sprite == null || !atlas.equals(sprite.atlasLocation())) return; // drawn with the block atlas only
-        int rgb = 0xFFFFFF;
-        if (info.isTinted()) rgb = tint(idx, info.tintIndex(), () -> mc.getBlockColors().getTintSource(st, info.tintIndex()), st, tints, level, centre);
-        Vector3fc a = q.position0(), b = q.position1(), c = q.position2(), d = q.position3();
-        float[] uv = {
-                UVPair.unpackU(q.packedUV0()), UVPair.unpackV(q.packedUV0()), UVPair.unpackU(q.packedUV1()), UVPair.unpackV(q.packedUV1()),
-                UVPair.unpackU(q.packedUV2()), UVPair.unpackV(q.packedUV2()), UVPair.unpackU(q.packedUV3()), UVPair.unpackV(q.packedUV3())};
-        put(m, wx, wy, wz, new float[] {a.x(), a.y(), a.z(), b.x(), b.y(), b.z(), c.x(), c.y(), c.z(), d.x(), d.y(), d.z()}, uv,
-                color(rgb, rgbCast, alpha), light);
+    private static void quad(Mesh m, Quad q, BlockState st, int wx, int wy, int wz, int idx, Map<Long, Integer> tints,
+                             int rgbCast, float alpha, int light, Identifier atlas, ClientLevel level, BlockPos centre, Models models) {
+        if (q.sprite() == null || !atlas.equals(q.sprite().atlasLocation())) return; // drawn with the block atlas only
+        int rgb = q.tint() < 0 ? 0xFFFFFF : tint(idx, q.tint(), tints, () -> models.tint(st, q.tint(), level, centre));
+        put(m, wx, wy, wz, q.pos(), q.uv(), color(rgb, rgbCast, alpha), light);
     }
 
     /** a quad given in block coordinates (0…1), grown a hair around the block's centre */
@@ -219,19 +199,17 @@ final class Ghost {
     /** water / lava: the still texture on every face that isn't against the same fluid or a solid block */
     private static void fluid(Mesh m, BlockState st, FluidState fluid, BlockState[] around, Direction[] dirs, int wx, int wy, int wz, int idx,
                               Map<Long, Integer> tints, int rgbCast, float alpha, int light, Identifier atlas, ClientLevel level, BlockPos centre,
-                              Minecraft mc) {
-        FluidModel fm = mc.getModelManager().getFluidStateModelSet().get(fluid);
-        if (fm == null || fm.stillMaterial() == null) return;
-        TextureAtlasSprite sp = fm.stillMaterial().sprite();
+                              Models models) {
+        TextureAtlasSprite sp = models.still(fluid);
         if (sp == null || !atlas.equals(sp.atlasLocation())) return;
-        int rgb = fm.tintSource() == null ? 0xFFFFFF : tint(idx, 0, fm::tintSource, st, tints, level, centre);
+        int rgb = tint(idx, 0, tints, () -> models.fluidTint(st, fluid, level, centre));
         int color = color(rgb, rgbCast, alpha);
         BlockState above = around[Direction.UP.ordinal()];
-        float h = above != null && above.getFluidState().getType().isSame(fluid.getType()) ? 1f : Math.max(0.1f, fluid.getOwnHeight());
+        float h = above != null && Blocks.sameFluid(above.getFluidState(), fluid) ? 1f : Math.max(0.1f, fluid.getOwnHeight());
         float[] uv = {sp.getU0(), sp.getV0(), sp.getU0(), sp.getV1(), sp.getU1(), sp.getV1(), sp.getU1(), sp.getV0()};
         for (int d = 0; d < dirs.length; d++) {
             BlockState n = around[d];
-            if (n != null && (n.getFluidState().getType().isSame(fluid.getType()) || n.isSolidRender())) continue;
+            if (n != null && (Blocks.sameFluid(n.getFluidState(), fluid) || n.isSolidRender())) continue;
             float[] f = switch (dirs[d]) { // corners counter-clockwise seen from outside
                 case UP -> new float[] {0, h, 0, 0, h, 1, 1, h, 1, 1, h, 0};
                 case DOWN -> new float[] {0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1};
@@ -245,16 +223,14 @@ final class Ghost {
     }
 
     /** biome tint of a palette entry's tint layer, taken once at the schematic's centre */
-    private static int tint(int idx, int layer, java.util.function.Supplier<BlockTintSource> source, BlockState st, Map<Long, Integer> tints,
-                            ClientLevel level, BlockPos centre) {
+    private static int tint(int idx, int layer, Map<Long, Integer> tints, java.util.function.IntSupplier colour) {
         long key = ((long) idx << 8) | (layer & 0xFF);
         Integer hit = tints.get(key);
         if (hit != null) return hit;
         int rgb = 0xFFFFFF;
         try {
-            BlockTintSource src = source.get();
-            if (src != null) rgb = src.colorInWorld(st, level, centre) & 0xFFFFFF;
-        } catch (RuntimeException e) {
+            rgb = colour.getAsInt();
+        } catch (RuntimeException e) { // a modded tint that needs more than a level and a position
             rgb = 0xFFFFFF;
         }
         tints.put(key, rgb);
@@ -272,7 +248,7 @@ final class Ghost {
     // ---------------- block states ----------------
 
     /** the palette as game block states, mirrored and turned like the building (null: air or unknown) */
-    static BlockState[] states(List<String> palette, int turns, boolean mirror) {
+    public static BlockState[] states(List<String> palette, int turns, boolean mirror) {
         Rotation rot = switch (((turns % 4) + 4) % 4) {
             case 1 -> Rotation.CLOCKWISE_90;
             case 2 -> Rotation.CLOCKWISE_180;
@@ -327,16 +303,16 @@ final class Ghost {
      * File coordinates → world, as the app does it (StructureRenderer orient): mirror along x, then quarter turns
      * clockwise, the turned box starting at (x0, z0).
      */
-    record Placement(int w, int l, int turns, boolean mirror, int x0, int y0, int z0) {
-        Placement {
+    public record Placement(int w, int l, int turns, boolean mirror, int x0, int y0, int z0) {
+        public Placement {
             turns = ((turns % 4) + 4) % 4;
         }
 
-        int worldW() {
+        public int worldW() {
             return (turns & 1) != 0 ? l : w;
         }
 
-        int worldL() {
+        public int worldL() {
             return (turns & 1) != 0 ? w : l;
         }
 
@@ -344,7 +320,7 @@ final class Ghost {
             return mirror ? w - 1 - x : x;
         }
 
-        int worldX(int x, int z) {
+        public int worldX(int x, int z) {
             int mx = mx(x);
             return x0 + switch (turns) {
                 case 1 -> l - 1 - z;
@@ -354,7 +330,7 @@ final class Ghost {
             };
         }
 
-        int worldZ(int x, int z) {
+        public int worldZ(int x, int z) {
             int mx = mx(x);
             return z0 + switch (turns) {
                 case 1 -> mx;

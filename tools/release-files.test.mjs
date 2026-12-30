@@ -45,21 +45,28 @@ test("versions and channels", () => {
   assert.equal(channel("1.1.0-alpha.1"), "alpha");
 });
 
-test("manifest the website reads", () => {
-  const props = { mod_version: "0.2.0", minecraft_version: "26.2", loader_version: "0.19.5", fabric_api_version: "0.160.0+26.2" };
-  const jar = { name: "mcplanner-0.2.0+mc26.2.jar", size: 260000, sha1: "a".repeat(40), sha512: "b".repeat(128) };
-  const m = buildManifest({ props, tag: "v0.2.0", repo: "lab-43/mc-planner-mod", jar, notes: "- First.", modrinth: "https://modrinth.com/mod/mc-planner", date: new Date("2026-10-02T10:00:00Z") });
-  assert.equal(m.version, "0.2.0");
-  assert.deepEqual(m.minecraft, ["26.2"]);
-  assert.equal(m.requires.fabricApi, ">=0.160.0");
-  assert.equal(m.file.url, "https://github.com/lab-43/mc-planner-mod/releases/download/v0.2.0/mcplanner-0.2.0%2Bmc26.2.jar");
-  assert.equal(m.page, "https://github.com/lab-43/mc-planner-mod/releases/tag/v0.2.0");
+test("manifest the website reads: a file for every Minecraft version, the newest first", () => {
+  const build = (mc, game, java, api) => ({
+    props: { minecraft_version: mc, game_versions: game, java_version: java, loader_min: "0.19.0", fabric_api_min: api },
+    jar: { name: `mcplanner-1.0.0+mc${mc}.jar`, size: 440000, sha1: "a".repeat(40), sha512: mc.replace(/\D/g, "").padEnd(128, "b") },
+  });
+  const builds = [build("1.21.11", "1.21.11", "21", "0.141.7"), build("26.2", "26.2", "25", "0.160.0"), build("26.4.1", "26.4,26.4.1", "25", "0.170.1")];
+  const m = buildManifest({ version: "1.0.0", tag: "v1.0.0", repo: "lab-43/mc-planner-mod", builds, notes: "- First.", modrinth: "https://modrinth.com/mod/mc-planner", date: new Date("2026-10-02T10:00:00Z") });
+  assert.equal(m.version, "1.0.0");
+  assert.equal(m.channel, "release");
+  assert.deepEqual(m.minecraft, ["26.4", "26.2", "1.21.11"]);
+  assert.deepEqual(m.files.map((f) => f.minecraft), [["26.4", "26.4.1"], ["26.2"], ["1.21.11"]]);
+  assert.deepEqual(m.files[2].requires, { fabricLoader: ">=0.19.0", fabricApi: ">=0.141.7", java: 21 });
+  assert.equal(m.files[1].url, "https://github.com/lab-43/mc-planner-mod/releases/download/v1.0.0/mcplanner-1.0.0%2Bmc26.2.jar");
+  assert.equal(m.file.name, "mcplanner-1.0.0+mc26.4.1.jar", "the one file older websites read is the newest Minecraft's");
+  assert.equal(m.page, "https://github.com/lab-43/mc-planner-mod/releases/tag/v1.0.0");
   assert.equal(m.date, "2026-10-02T10:00:00.000Z");
   const body = releaseBody(m);
   assert.match(body, /^- First\./);
+  for (const f of m.files) assert.ok(body.includes(f.name) && body.includes(f.sha512), `${f.name} is in the release text`);
   assert.match(body, /free for everybody and checks no MC Planner plan/, "the release text says the mod is free");
   assert.doesNotMatch(body, /active MC Planner plan|7-day trial|Cloud, Team/, "never that a plan is needed (Mojang's usage guidelines)");
   assert.match(body, /Not an official Minecraft product/);
   assert.match(body, /modrinth\.com\/mod\/mc-planner/);
-  assert.equal(buildManifest({ props, tag: "v0.2.0", repo: "x/y", jar, notes: "n" }).modrinth, undefined, "no Modrinth link until there is one");
+  assert.equal(buildManifest({ version: "0.2.0", tag: "v0.2.0", repo: "x/y", builds, notes: "n" }).modrinth, undefined, "no Modrinth link until there is one");
 });

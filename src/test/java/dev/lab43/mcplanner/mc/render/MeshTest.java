@@ -272,6 +272,7 @@ public final class MeshTest {
             public com.mojang.blaze3d.vertex.VertexConsumer setUv(float u, float v) { return this; }
             public com.mojang.blaze3d.vertex.VertexConsumer setUv1(int u, int v) { return this; }
             public com.mojang.blaze3d.vertex.VertexConsumer setUv2(int u, int v) { return this; }
+            public com.mojang.blaze3d.vertex.VertexConsumer setUv3(float u, float v) { return this; } // (from 26.3 on)
             public com.mojang.blaze3d.vertex.VertexConsumer setNormal(float x, float y, float z) { cur[3] = x; cur[4] = y; cur[5] = z; return this; }
             public com.mojang.blaze3d.vertex.VertexConsumer setLineWidth(float w) { return this; }
         };

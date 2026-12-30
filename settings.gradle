@@ -10,3 +10,10 @@ pluginManagement {
 }
 
 rootProject.name = 'mcplanner'
+
+// One project per Minecraft version (versions/<minecraft>/gradle.properties), all built by version.gradle.
+file('versions').listFiles().findAll { new File(it, 'gradle.properties').exists() }.sort().each { dir ->
+	include dir.name
+	project(":${dir.name}").projectDir = dir
+	project(":${dir.name}").buildFileName = '../../version.gradle'
+}

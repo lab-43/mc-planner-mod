@@ -6,11 +6,11 @@ import java.util.concurrent.CompletableFuture;
 import dev.lab43.mcplanner.core.ApiException;
 import dev.lab43.mcplanner.core.CrashReport;
 import dev.lab43.mcplanner.mc.Links;
+import dev.lab43.mcplanner.mc.compat.Gfx;
+import dev.lab43.mcplanner.mc.compat.Sys;
 
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
@@ -59,7 +59,7 @@ public final class CrashReportScreen extends BaseScreen {
             }));
         }
         button("Help", l + w - 40, 6, 40, "What's in a crash report and where it goes (mc-planner.com/academy)",
-                b -> ConfirmLinkScreen.confirmLinkNow(this, Links.CRASH_REPORT, true));
+                b -> Sys.confirmLink(this, Links.CRASH_REPORT, true));
 
         // a rebuild (the report arrived, a live plan update) keeps what was typed and where the keyboard was
         String keep = note == null ? "" : note.getValue();
@@ -162,8 +162,8 @@ public final class CrashReportScreen extends BaseScreen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
-        super.extractRenderState(g, mouseX, mouseY, a);
+    protected void draw(Gfx g, int mouseX, int mouseY) {
+        super.draw(g, mouseX, mouseY);
         title(g, "This is the whole report. Nothing is sent unless you press Send.");
         int l = left(), w = panelW(), top = top(), bottom = bottom();
         g.fill(l - 1, top - 1, l + w + 1, bottom + 1, 0x40000000);

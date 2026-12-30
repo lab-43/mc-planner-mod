@@ -32,6 +32,8 @@ import dev.lab43.mcplanner.core.Redactor;
 import dev.lab43.mcplanner.core.SessionErrors;
 import dev.lab43.mcplanner.core.Status;
 import dev.lab43.mcplanner.core.WorldInfo;
+import dev.lab43.mcplanner.mc.compat.Ui;
+import dev.lab43.mcplanner.mc.gui.BaseScreen;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
@@ -70,6 +72,10 @@ public final class Planner {
     public final String userAgent;
     /** errors the mod caught in its own code this session (redacted, memory only) — for a crash report */
     public final SessionErrors errors = new SessionErrors();
+    /** what planned buildings still need, and the chests that belong to them */
+    public final BuildChests chests;
+    /** the creative wand: a library of builds, placed where the player points */
+    public final Wand wand;
     /** the menu's "Crash report" (sent only when the person presses Send) */
     public final CrashReports crashReports;
 
@@ -128,6 +134,8 @@ public final class Planner {
         forgetOldPlanCheck(authStore);
         this.cache = new PlanCache(gameDir);
         this.schematics = new Schematics(this);
+        this.chests = new BuildChests(this);
+        this.wand = new Wand(this);
         this.userAgent = PlannerClient.userAgent(McPlannerClient.version(), SharedConstants.getCurrentVersion().name());
         this.config = ModConfig.load(configFile);
         rebuildClients();
@@ -180,7 +188,7 @@ public final class Planner {
                 if (m.name() != null && !m.name().isBlank()) sourceName = m.name();
                 if (!m.fromCache()) error = null;
                 planVersion++;
-                if (first && !m.fromCache()) toast("Plan loaded", sourceName + " · " + countLabel(p));
+                if (first && !m.fromCache()) screenToast("Plan loaded", sourceName + " · " + countLabel(p));
             }
 
             @Override
@@ -280,7 +288,7 @@ public final class Planner {
             account = authStore.load(config.hubUrl);
             if (account == null) account = new AuthStore.Entry(config.hubUrl, s.token(), s.userId(), s.userName(), System.currentTimeMillis());
             login = null;
-            toast("Signed in", "as " + accountName());
+            screenToast("Signed in", "as " + accountName());
             fetchMe();
             loadWorlds(true);
             if (source == Source.ROOM) sync.refreshNow();
@@ -306,7 +314,7 @@ public final class Planner {
     public void signOut() {
         if (isSignedIn()) api.logout().exceptionally(t -> null);
         forgetAccount();
-        toast("Signed out", "MC Planner is disconnected from your Lab43 account.");
+        screenToast("Signed out", "MC Planner is disconnected from your Lab43 account.");
     }
 
     /** The server no longer accepts the token (disconnected on auth.lab43.dev/account). */
@@ -430,7 +438,7 @@ public final class Planner {
                     error = null;
                     if (loaded.worldName != null && !loaded.worldName.isBlank()) sourceName = loaded.worldName;
                     planVersion++;
-                    toast(announce ? "Plan loaded" : "Plan updated", sourceName + " · " + countLabel(loaded));
+                    screenToast(announce ? "Plan loaded" : "Plan updated", sourceName + " · " + countLabel(loaded));
                 });
             } catch (Exception e) {
                 main.execute(() -> {
@@ -567,7 +575,7 @@ public final class Planner {
             busy = false;
             if (obj != null) {
                 sync.applyLocal(obj);
-                toast("Status changed", obj.name + " → " + obj.status.label());
+                screenToast("Status changed", obj.name + " → " + obj.status.label());
                 if (done != null) done.accept(null);
             } else {
                 ApiException e = ApiException.of(t);
@@ -661,6 +669,11 @@ public final class Planner {
         }
     }
 
+    /** the Minecraft world that's open (null: none): what chests are remembered for */
+    public String worldKey() {
+        return context;
+    }
+
     private String contextKey() {
         IntegratedServer sp = mc.getSingleplayerServer();
         if (sp != null) {
@@ -700,7 +713,7 @@ public final class Planner {
     }
 
     private boolean shouldSync() {
-        var screen = mc.gui.screen();
+        var screen = Ui.screen(mc);
         boolean ours = screen != null && screen.getClass().getName().startsWith("dev.lab43.mcplanner.");
         return ours || (inWorld() && (config.overlay || config.hud || screen != null));
     }
@@ -725,11 +738,21 @@ public final class Planner {
 
     public void toast(String title, String body) {
         try {
-            net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(mc.gui.toastManager(),
+            net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(Ui.toasts(mc),
                     McPlannerClient.TOAST, Component.literal(title), body == null ? null : Component.literal(body));
         } catch (Exception e) {
             LOG.info("{}: {}", title, body);
         }
+    }
+
+    /** takes the mod's message away, if one shows */
+    public void hideToast() {
+        net.minecraft.client.gui.components.toasts.SystemToast.forceHide(Ui.toasts(mc), McPlannerClient.TOAST);
+    }
+
+    /** a message only for outside the mod's own screens: they show it themselves */
+    private void screenToast(String title, String body) {
+        if (!(Ui.screen(mc) instanceof BaseScreen)) toast(title, body);
     }
 
     public static String countLabel(Plan p) {

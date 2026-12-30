@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+import dev.lab43.mcplanner.core.Library;
 import dev.lab43.mcplanner.core.PlanObject;
 import dev.lab43.mcplanner.core.Schematic;
 import dev.lab43.mcplanner.core.SchematicFiles;
@@ -24,7 +25,7 @@ import net.minecraft.util.Util;
  * {@link #rescan()} (menu, {@code /mcplanner reload}).
  */
 public final class Schematics {
-    private static final long RETRY_MS = 20_000;
+    private static final long RETRY_MS = 20_000, ASK_MS = 15 * 60_000L;
 
     public enum State { SEARCHING, MISSING, READY, FAILED }
 
@@ -45,6 +46,10 @@ public final class Schematics {
     private final Planner planner;
     private final SchematicFiles files;
     private final Map<String, Entry> byHash = new ConcurrentHashMap<>();
+    /** builds of mc-planner.com that are placed and whose file isn't here: hash → when the website was last asked */
+    private final Map<String, Long> asked = new HashMap<>();
+    private boolean asking;
+    private final Map<String, String> builds = new HashMap<>();
     private final Map<String, String> names = new HashMap<>();
     private boolean searching, again;
     private int version;
@@ -68,6 +73,11 @@ public final class Schematics {
     /** where people should put a missing file */
     public Path folder() {
         return SchematicFiles.suggestedFolder(planner.gameDir);
+    }
+
+    /** every schematic file on this computer's usual places, read in the background */
+    public java.util.concurrent.CompletableFuture<java.util.List<Path>> list() {
+        return java.util.concurrent.CompletableFuture.supplyAsync(files::list, planner.exec);
     }
 
     /** the folders that are looked in, for the help text */
@@ -101,6 +111,11 @@ public final class Schematics {
         for (PlanObject o : planner.plan().objects()) {
             if (o.schematic == null) continue;
             wanted.put(o.schematic.hash(), o.schematic.file());
+        }
+        builds.clear();
+        for (PlanObject o : planner.plan().objects()) {
+            String slug = o.schematic == null ? null : Library.slugOf(o.sourceUrl, o.schematic.file());
+            if (slug != null) builds.put(o.schematic.hash(), slug);
         }
         byHash.keySet().retainAll(wanted.keySet());
         Set<String> look = new HashSet<>();
@@ -166,6 +181,7 @@ public final class Schematics {
                         e.file = null;
                         e.state = State.MISSING;
                     }
+                    if (e.state == State.MISSING) ask(e);
                 }
                 if (again) { // "Look again" was pressed while this search ran: once more
                     again = false;
@@ -174,5 +190,25 @@ public final class Schematics {
                 }
             });
         });
+    }
+
+    /**
+     * A build of mc-planner.com that's placed in the plan: its free file comes from the website by itself, so a build that
+     * was fixed (the app brings placed ones up to date) shows its new blocks. Only the very file the plan means is kept.
+     */
+    private void ask(Entry e) {
+        String slug = builds.get(e.hash);
+        // one at a time: a plan with many builds asks for them one after the other
+        if (slug == null || asking) return;
+        long now = Util.getMillis();
+        Long last = asked.get(e.hash);
+        if (last != null && now - last < ASK_MS) return;
+        asked.put(e.hash, now);
+        asking = true;
+        Library.placed(folder(), slug, e.hash, planner.userAgent).whenComplete((file, t) -> planner.main.execute(() -> {
+            asking = false;
+            if (file != null) rescan();
+            else lastWanted = 0;
+        }));
     }
 }

@@ -4,6 +4,11 @@ import com.mojang.blaze3d.platform.InputConstants;
 
 import dev.lab43.mcplanner.core.PlanObject;
 import dev.lab43.mcplanner.core.Status;
+import dev.lab43.mcplanner.mc.compat.FrameOut;
+import dev.lab43.mcplanner.mc.compat.Hooks;
+import dev.lab43.mcplanner.mc.compat.Sys;
+import dev.lab43.mcplanner.mc.compat.Ui;
+import dev.lab43.mcplanner.mc.gui.ChestPanel;
 import dev.lab43.mcplanner.mc.gui.MarkerScreen;
 import dev.lab43.mcplanner.mc.gui.PlannerScreen;
 import dev.lab43.mcplanner.mc.render.Overlay;
@@ -15,17 +20,23 @@ import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.BarrelBlock;
+import net.minecraft.world.level.block.ChestBlock;
 
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
-import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionEvents;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.event.client.player.ClientPreAttackCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.loader.api.FabricLoader;
 
 /**
@@ -48,10 +59,10 @@ public final class McPlannerClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         KeyMapping.Category cat = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
-        keyMenu = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.mcplanner.menu", InputConstants.Type.KEYSYM, InputConstants.KEY_J, cat));
-        keyOverlay = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.mcplanner.overlay", InputConstants.Type.KEYSYM, InputConstants.KEY_N, cat));
-        keyMarker = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.mcplanner.marker", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), cat));
-        keyNearest = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.mcplanner.nearest", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), cat));
+        keyMenu = Hooks.key(new KeyMapping("key.mcplanner.menu", Sys.KEYBOARD, InputConstants.KEY_J, cat));
+        keyOverlay = Hooks.key(new KeyMapping("key.mcplanner.overlay", Sys.KEYBOARD, InputConstants.KEY_N, cat));
+        keyMarker = Hooks.key(new KeyMapping("key.mcplanner.marker", Sys.KEYBOARD, InputConstants.UNKNOWN.getValue(), cat));
+        keyNearest = Hooks.key(new KeyMapping("key.mcplanner.nearest", Sys.KEYBOARD, InputConstants.UNKNOWN.getValue(), cat));
 
         ClientLifecycleEvents.CLIENT_STARTED.register(mc -> {
             planner = Planner.init(mc);
@@ -62,45 +73,108 @@ public final class McPlannerClient implements ClientModInitializer {
             if (planner != null) planner.shutdown();
         });
         ClientTickEvents.END_CLIENT_TICK.register(McPlannerClient::tick);
+        // a chest's or a barrel's screen near a planned building: what it needs, and building from it (gui/ChestPanel)
+        ScreenEvents.AFTER_INIT.register((mc, screen, w, h) -> ChestPanel.attach(planner, mc, screen, w, h));
         ClientPlayConnectionEvents.JOIN.register((handler, sender, mc) -> mc.execute(() -> {
             if (planner != null) planner.onJoin();
         }));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> mc.execute(() -> {
-            if (planner != null) planner.onLeave();
+            if (planner != null) {
+                planner.onLeave();
+                planner.wand.forget();
+                planner.chests.forget();
+            }
         }));
-        LevelExtractionEvents.END_EXTRACTION.register(ctx -> {
+        Hooks.onExtracted(ctx -> {
             if (overlay != null) overlay.extract(ctx);
         });
-        LevelRenderEvents.BEFORE_GIZMOS.register(ctx -> {
+        Hooks.onDraw(ctx -> {
             if (overlay != null) overlay.submit(ctx);
+            if (planner != null && overlay != null) drawBuilding(ctx);
         });
-        HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, Identifier.fromNamespaceAndPath(MOD_ID, "hud"), (g, delta) -> {
-            if (hud != null) hud.extract(g, delta);
+        // worlds the player hosts: building chests and the wand place blocks on the integrated server's own thread
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            if (planner == null) return;
+            try {
+                planner.chests.serverTick(server);
+                planner.wand.serverTick(server);
+            } catch (RuntimeException e) {
+                buildError("building", e);
+            }
+        });
+        ClientPreAttackCallback.EVENT.register((mc, player, clicks) -> planner != null && planner.wand.held() && (clicks == 0 || planner.wand.attack()));
+        UseItemCallback.EVENT.register((player, level, hand) -> wandUse(level, hand));
+        UseBlockCallback.EVENT.register((player, level, hand, hit) -> wandUse(level, hand));
+        Hooks.hud(Identifier.fromNamespaceAndPath(MOD_ID, "hud"), g -> {
+            if (hud != null) hud.extract(g);
         });
         ClientCommandRegistrationCallback.EVENT.register(Commands::register);
     }
 
     private static void tick(Minecraft mc) {
         if (planner == null) return;
-        if (pending != null && mc.gui.screen() == null) {
+        if (pending != null && Ui.screen(mc) == null) {
             Screen s = pending;
             pending = null;
-            mc.gui.setScreen(s);
+            Ui.open(mc, s);
         }
         while (keyMenu.consumeClick()) {
-            if (mc.gui.screen() == null) mc.gui.setScreen(new PlannerScreen(null));
+            if (Ui.screen(mc) == null) Ui.open(mc, new PlannerScreen(null));
         }
         while (keyOverlay.consumeClick()) toggleOverlay();
         while (keyMarker.consumeClick()) {
             String why = planner.whyReadOnly();
             if (why != null) actionBar(why, ChatFormatting.RED);
-            else if (mc.gui.screen() == null) mc.gui.setScreen(new MarkerScreen(null));
+            else if (Ui.screen(mc) == null) Ui.open(mc, new MarkerScreen(null));
         }
         while (keyNearest.consumeClick()) navigateNearest(mc);
         planner.tick();
+        planner.chests.tick();
         overlay.tick();
         hud.tick();
+        chestHint(mc);
         checkArrival(mc);
+    }
+
+    /** the buildings whose chest hint was shown this session */
+    private static final java.util.Set<String> hinted = new java.util.HashSet<>();
+
+    /** Holding a chest or a barrel inside a planned building: once, how it can build it. */
+    private static void chestHint(Minecraft mc) {
+        if (mc.player == null || Ui.screen(mc) != null) return;
+        PlanObject in = hud.inside();
+        if (in == null || in.schematic == null || hinted.contains(in.id)) return;
+        if (!(mc.player.getMainHandItem().getItem() instanceof BlockItem bi)) return;
+        if (!(bi.getBlock() instanceof ChestBlock) && !(bi.getBlock() instanceof BarrelBlock)) return;
+        hinted.add(in.id);
+        actionBar("Place it and open it: it can build " + Texts.ellipsize(in.name, 30) + " for you", ChatFormatting.YELLOW);
+    }
+
+    private static boolean warnedBuild;
+
+    private static void buildError(String where, RuntimeException e) {
+        if (!warnedBuild) {
+            Planner.LOG.warn("MC Planner: {} failed", where, e);
+            Planner.noteError(where, e);
+        }
+        warnedBuild = true;
+    }
+
+    private static void drawBuilding(FrameOut ctx) {
+        try {
+            planner.chests.draw();
+            planner.wand.draw(ctx, overlay);
+        } catch (RuntimeException e) {
+            buildError("building: drawing", e);
+        }
+    }
+
+    /** the wand takes right clicks on the client; nothing of them goes to the server */
+    private static InteractionResult wandUse(Level level, InteractionHand hand) {
+        if (planner == null || !level.isClientSide() || !planner.wand.held()) return InteractionResult.PASS;
+        // (what's in the other hand isn't used either)
+        if (hand == InteractionHand.MAIN_HAND) planner.wand.use();
+        return InteractionResult.FAIL;
     }
 
     /** open a screen on the next tick (commands run while the chat screen is still closing) */
@@ -120,7 +194,7 @@ public final class McPlannerClient implements ClientModInitializer {
 
     private static void actionBar(String text, ChatFormatting style) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null) mc.player.sendOverlayMessage(Component.literal(text).withStyle(style));
+        if (mc.player != null) Ui.actionBar(mc.player, Component.literal(text).withStyle(style));
     }
 
     /** the nearest object that isn't done (and isn't the current target) */
@@ -155,9 +229,7 @@ public final class McPlannerClient implements ClientModInitializer {
         var b = t.bounds();
         boolean there = in != null && in.id.equals(t.id);
         if (!there && b != null) {
-            double dx = Math.max(0, Math.max(b.x0() - mc.player.getX(), mc.player.getX() - (b.x1() + 1)));
-            double dz = Math.max(0, Math.max(b.z0() - mc.player.getZ(), mc.player.getZ() - (b.z1() + 1)));
-            there = Math.hypot(dx, dz) < 2.5;
+            there = b.distanceTo(mc.player.getX(), mc.player.getZ()) < 2.5;
         }
         if (there && !t.id.equals(arrivedAt)) {
             arrivedAt = t.id;

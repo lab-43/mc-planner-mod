@@ -3,12 +3,13 @@ package dev.lab43.mcplanner.mc.gui;
 import java.util.function.Consumer;
 
 import dev.lab43.mcplanner.core.DeviceLogin;
+import dev.lab43.mcplanner.mc.compat.Gfx;
+import dev.lab43.mcplanner.mc.compat.Sys;
+import dev.lab43.mcplanner.mc.compat.Ui;
 
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Util;
 
 /**
  * Sign in with a Lab43 account, the way TVs do it: Minecraft shows a code, you open auth.lab43.dev/device in your
@@ -60,7 +61,7 @@ public final class SignInScreen extends BaseScreen {
         int third = (w - 6) / 3;
         if (s != null && s.phase() == DeviceLogin.Phase.WAITING) {
             String uri = s.verificationUriComplete() != null ? s.verificationUriComplete() : s.verificationUri();
-            button("Open browser", l, y, third, "Opens " + uri, b -> Util.getPlatform().openUri(uri));
+            button("Open browser", l, y, third, "Opens " + uri, b -> Sys.openUri(uri));
             String code = s.userCode();
             button("Copy code", l + third + 3, y, third, b -> minecraft.keyboardHandler.setClipboard(code));
             button("Cancel", l + 2 * (third + 3), y, w - 2 * (third + 3), b -> {
@@ -90,7 +91,7 @@ public final class SignInScreen extends BaseScreen {
     /** after signing in: the plan picker (or back where we came from, if that was the picker) */
     private void next() {
         p.cancelSignIn();
-        minecraft.gui.setScreen(new WorldsScreen(parent instanceof WorldsScreen ws ? ws.parentScreen() : parent));
+        Ui.open(minecraft, new WorldsScreen(parent instanceof WorldsScreen ws ? ws.parentScreen() : parent));
     }
 
     @Override
@@ -108,8 +109,8 @@ public final class SignInScreen extends BaseScreen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
-        super.extractRenderState(g, mouseX, mouseY, a);
+    protected void draw(Gfx g, int mouseX, int mouseY) {
+        super.draw(g, mouseX, mouseY);
         title(g, "MC Planner uses your Lab43 account (auth.lab43.dev)");
         int l = left(), w = panelW();
         int cx = width / 2;
@@ -152,12 +153,12 @@ public final class SignInScreen extends BaseScreen {
         }
     }
 
-    private int step(GuiGraphicsExtractor g, String n, String text, int l, int y, int w) {
+    private int step(Gfx g, String n, String text, int l, int y, int w) {
         g.text(font, n, l + 4, y, ACCENT, false);
         return paragraph(g, text, l + 16, y, w - 16, WHITE) + 4;
     }
 
-    private void centred(GuiGraphicsExtractor g, String text, int y, int w) {
+    private void centred(Gfx g, String text, int y, int w) {
         for (var line : font.split(Component.literal(text), w)) {
             g.centeredText(font, line, width / 2, y, GREY);
             y += 10;

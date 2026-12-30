@@ -51,6 +51,8 @@ public final class ModConfig {
     /** plain-colour fill inside areas without a material */
     public boolean areaFill = false;
     public boolean hud = true;
+    /** the HUD also shows the building you look at or stand in: how far it is, and what it still needs */
+    public boolean hudNeeds = true;
     /** "top_left" | "top_right" | "bottom_left" | "bottom_right" */
     public String hudCorner = "top_left";
 
@@ -199,6 +201,7 @@ public final class ModConfig {
         m.put("path tiles", onOff(pathTiles));
         m.put("area fill", onOff(areaFill));
         m.put("HUD", hud ? hudCorner : "off");
+        m.put("HUD: what a building needs", onOff(hudNeeds));
         m.put("draw up to", renderDistance + " blocks");
         m.put("labels up to", labelDistance + " blocks");
         m.put("fill", Math.round(fillOpacity * 100) + " %");

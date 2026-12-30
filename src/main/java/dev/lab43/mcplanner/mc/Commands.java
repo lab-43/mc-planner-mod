@@ -1,7 +1,7 @@
 package dev.lab43.mcplanner.mc;
 
-import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument;
-import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal;
+import static dev.lab43.mcplanner.mc.compat.Cmd.argument;
+import static dev.lab43.mcplanner.mc.compat.Cmd.literal;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -14,12 +14,12 @@ import com.mojang.brigadier.context.CommandContext;
 
 import dev.lab43.mcplanner.core.PlanObject;
 import dev.lab43.mcplanner.core.Status;
+import dev.lab43.mcplanner.mc.compat.Cmd;
 import dev.lab43.mcplanner.mc.gui.MarkerScreen;
 import dev.lab43.mcplanner.mc.gui.PlannerScreen;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandBuildContext;
-import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
@@ -30,7 +30,7 @@ import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 
 /**
  * /mcplanner — the menu, plus quick actions for building with the chat open:
- * reload · toggle · list · goto &lt;name&gt; · stop · marker [name] · status &lt;idea|planned|in_progress|done&gt;.
+ * wand · undo · reload · toggle · list · goto &lt;name&gt; · stop · marker [name] · status &lt;idea|planned|in_progress|done&gt;.
  */
 final class Commands {
     private Commands() {}
@@ -53,13 +53,23 @@ final class Commands {
                     return 1;
                 }))
                 .then(literal("list").executes(Commands::list))
+                .then(literal("wand").executes(c -> {
+                    String why = Planner.get().wand.give();
+                    if (why != null) return fail(c, why);
+                    c.getSource().sendFeedback(Component.literal("Right-click: choose a build. Left-click: place it. Sneak + right-click: turn it.").withStyle(ChatFormatting.GRAY));
+                    return 1;
+                }))
+                .then(literal("undo").executes(c -> {
+                    String why = Planner.get().wand.undoLast();
+                    return why != null ? fail(c, why) : 1;
+                }))
                 .then(literal("stop").executes(c -> {
                     Planner.get().navigate(null);
                     c.getSource().sendFeedback(Component.literal("Navigation stopped.").withStyle(ChatFormatting.GRAY));
                     return 1;
                 }))
-                .then(literal("goto").then(argument("name", StringArgumentType.greedyString())
-                        .suggests((c, b) -> SharedSuggestionProvider.suggest(names(), b))
+                .then(literal("goto").then(argument("name", Cmd.greedy())
+                        .suggests(Cmd.suggest(Commands::names))
                         .executes(c -> {
                             String name = StringArgumentType.getString(c, "name");
                             PlanObject o = find(name);
@@ -73,7 +83,7 @@ final class Commands {
                             McPlannerClient.openLater(new MarkerScreen(null));
                             return 1;
                         })
-                        .then(argument("name", StringArgumentType.greedyString()).executes(c -> {
+                        .then(argument("name", Cmd.greedy()).executes(c -> {
                             Planner p = Planner.get();
                             String why = p.whyReadOnly();
                             if (why != null) return fail(c, why);
@@ -83,8 +93,8 @@ final class Commands {
                             });
                             return 1;
                         })))
-                .then(literal("status").then(argument("status", StringArgumentType.word())
-                        .suggests((c, b) -> SharedSuggestionProvider.suggest(List.of("idea", "planned", "in_progress", "done"), b))
+                .then(literal("status").then(argument("status", Cmd.word())
+                        .suggests(Cmd.suggest(() -> List.of("idea", "planned", "in_progress", "done")))
                         .executes(c -> {
                             Planner p = Planner.get();
                             Status s = Status.parse(StringArgumentType.getString(c, "status").toLowerCase(Locale.ROOT));
@@ -109,7 +119,7 @@ final class Commands {
         Vec3 pos = c.getSource().getPosition();
         List<PlanObject> here = new ArrayList<>();
         for (PlanObject o : p.here()) if (p.config.isVisible(o) && o.bounds() != null) here.add(o);
-        here.sort(Comparator.comparingDouble(o -> dist(o, pos)));
+        here.sort(Comparator.comparingDouble(o -> o.distanceTo(pos.x, pos.z)));
         c.getSource().sendFeedback(Component.literal(p.sourceName() + " · " + here.size() + " here, nearest first:").withStyle(ChatFormatting.GOLD));
         int n = 0;
         for (PlanObject o : here) {
@@ -118,17 +128,10 @@ final class Commands {
                     .append(Component.literal(o.name).withStyle(s -> s.withColor(ChatFormatting.WHITE).withUnderlined(true)
                             .withClickEvent(new ClickEvent.RunCommand("/mcplanner goto " + o.name))
                             .withHoverEvent(new HoverEvent.ShowText(Component.literal("Navigate to " + o.name)))))
-                    .append(Component.literal("  " + o.kind.label() + " · " + o.status.label() + " · " + Texts.distance(dist(o, pos))).withStyle(ChatFormatting.GRAY));
+                    .append(Component.literal("  " + o.kind.label() + " · " + o.status.label() + " · " + Texts.distance(o.distanceTo(pos.x, pos.z))).withStyle(ChatFormatting.GRAY));
             c.getSource().sendFeedback(line);
         }
         return 1;
-    }
-
-    private static double dist(PlanObject o, Vec3 pos) {
-        var b = o.bounds();
-        double dx = Math.max(0, Math.max(b.x0() - pos.x, pos.x - (b.x1() + 1)));
-        double dz = Math.max(0, Math.max(b.z0() - pos.z, pos.z - (b.z1() + 1)));
-        return Math.hypot(dx, dz);
     }
 
     private static List<String> names() {

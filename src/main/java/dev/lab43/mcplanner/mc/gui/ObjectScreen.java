@@ -5,12 +5,12 @@ import dev.lab43.mcplanner.core.PlanObject;
 import dev.lab43.mcplanner.core.Status;
 import dev.lab43.mcplanner.mc.Schematics;
 import dev.lab43.mcplanner.mc.Texts;
+import dev.lab43.mcplanner.mc.compat.Gfx;
+import dev.lab43.mcplanner.mc.compat.Sys;
+import dev.lab43.mcplanner.mc.compat.Ui;
 
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.util.Util;
 import net.minecraft.world.phys.Vec3;
 
 /** One plan object: what it is, where, its notes; navigate there; change its status (editors of a shared world). */
@@ -37,17 +37,19 @@ public final class ObjectScreen extends BaseScreen {
             return;
         }
         if (o.schematic != null) {
-            int half = (w - 3) / 2, sy = height - 98;
+            int half = (w - 6) / 3, sy = height - 98;
+            Button blocks = button("Build it…", l + 2 * (half + 3), sy, w - 2 * (half + 3), "What it still needs, where it goes, and a chest for it", b -> Ui.open(minecraft, new BuildScreen(this, o.id)));
+            blocks.active = p.chests.job(o) != null;
             button("Schematics folder", l, sy, half, "Put the schematic file here (or in Downloads) — the game shows its blocks then", b -> {
                 try {
                     java.nio.file.Files.createDirectories(p.schematics.folder());
-                    Util.getPlatform().openPath(p.schematics.folder());
+                    Sys.openPath(p.schematics.folder());
                 } catch (Exception e) {
                     message = "Couldn't open " + p.schematics.folder();
                     messageColor = ERROR;
                 }
             });
-            button("Look again", l + half + 3, sy, w - half - 3, "Look for the schematic file on this computer now", b -> {
+            button("Look again", l + half + 3, sy, half, "Look for the schematic file on this computer now", b -> {
                 p.schematics.rescan();
                 message = "Looking for " + o.schematic.file() + "…";
                 messageColor = GREY;
@@ -63,7 +65,7 @@ public final class ObjectScreen extends BaseScreen {
         });
         Button link = button("Open source link", l + half + 3, y, w - half - 3, o.sourceUrl, b -> {
             // someone else's link from a shared plan: vanilla's "are you sure" screen (and no crash on odd URLs)
-            if (o.sourceUrl != null) ConfirmLinkScreen.confirmLinkNow(this, o.sourceUrl, false);
+            if (o.sourceUrl != null) Sys.confirmLink(this, o.sourceUrl, false);
         });
         link.active = o.sourceUrl != null;
         y += 24;
@@ -88,8 +90,8 @@ public final class ObjectScreen extends BaseScreen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
-        super.extractRenderState(g, mouseX, mouseY, a);
+    protected void draw(Gfx g, int mouseX, int mouseY) {
+        super.draw(g, mouseX, mouseY);
         PlanObject o = obj();
         int l = left(), w = panelW();
         if (o == null) {
@@ -110,13 +112,13 @@ public final class ObjectScreen extends BaseScreen {
         if (b != null) {
             String where = o.kind == Kind.MARKER
                     ? "x " + o.points[0][0] + " · y " + o.y + " · z " + o.points[0][1]
-                    : "x " + b.x0() + " … " + b.x1() + " · z " + b.z0() + " … " + b.z1() + (o.kind == Kind.BUILDING ? " · y " + o.y + " … " + (o.y + o.height) : "");
+                    : "x " + b.x0() + " … " + b.x1() + " · z " + b.z0() + " … " + b.z1() + (o.kind == Kind.BUILDING ? " · y " + o.y + " … " + (o.y + Math.max(1, o.height) - 1) : "");
             y = row(g, "Where", where, l, y, w);
             if (minecraft.player != null && o.dimension.equals(p.dimension())) {
                 Vec3 pos = minecraft.player.position();
                 double[] c = PlannerScreen.centre(o);
                 double dx = c[0] - pos.x, dz = c[1] - pos.z;
-                y = row(g, "Distance", Texts.distance(Math.hypot(dx, dz)) + " " + Texts.compass(dx, dz) + " " + Texts.arrow(dx, dz, minecraft.player.getYRot()), l, y, w);
+                y = row(g, "Distance", Texts.distance(o.distanceTo(pos.x, pos.z)) + " " + Texts.compass(dx, dz) + " " + Texts.arrow(dx, dz, minecraft.player.getYRot()), l, y, w);
             } else {
                 y = row(g, "Dimension", o.dimension, l, y, w);
             }
@@ -172,7 +174,7 @@ public final class ObjectScreen extends BaseScreen {
         if (message != null) g.centeredText(font, net.minecraft.network.chat.Component.literal(message), width / 2, height - (o.schematic != null ? 110 : 86), messageColor);
     }
 
-    private int row(GuiGraphicsExtractor g, String label, String value, int l, int y, int w) {
+    private int row(Gfx g, String label, String value, int l, int y, int w) {
         g.text(font, label, l, y + 2, DIM, false);
         g.text(font, Rows.clip(font, value, w - 70), l + 64, y + 2, WHITE, false);
         return y + 12;

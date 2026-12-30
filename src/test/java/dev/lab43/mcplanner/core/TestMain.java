@@ -39,6 +39,7 @@ public final class TestMain {
         suite("PlannerClient", PlannerClientTest::run);
         suite("PlanSync", PlanSyncTest::run);
         suite("Schematic files", SchematicTest::run);
+        suite("Building: list, chests, library", BuildTest::run);
         suite("Crash reports", CrashTest::run);
         System.out.println();
         System.out.printf("%d checks passed, %d failed (%.1f s)%n", passed, failed, (System.currentTimeMillis() - t0) / 1000.0);

@@ -1,6 +1,9 @@
 package dev.lab43.mcplanner.mc.gui;
 
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import com.mojang.blaze3d.platform.InputConstants;
+
+import dev.lab43.mcplanner.mc.compat.Gfx;
+
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -56,7 +59,7 @@ public final class MarkerScreen extends BaseScreen {
 
     @Override
     public boolean keyPressed(KeyEvent e) {
-        if ((e.key() == 257 || e.key() == 335) && name != null && name.isFocused()) { // Enter / keypad Enter
+        if ((e.key() == InputConstants.KEY_RETURN || e.key() == InputConstants.KEY_NUMPADENTER) && name != null && name.isFocused()) {
             submit();
             return true;
         }
@@ -64,8 +67,8 @@ public final class MarkerScreen extends BaseScreen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
-        super.extractRenderState(g, mouseX, mouseY, a);
+    protected void draw(Gfx g, int mouseX, int mouseY) {
+        super.draw(g, mouseX, mouseY);
         title(g, p.sourceName() == null ? null : "in " + p.sourceName());
         if (minecraft.player != null) {
             BlockPos pos = minecraft.player.blockPosition();

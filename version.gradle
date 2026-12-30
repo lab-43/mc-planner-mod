@@ -1,0 +1,87 @@
+// One Minecraft version of the mod: src/main (shared) + the src/compat folders its gradle.properties names.
+//
+// Minecraft 26.x isn't obfuscated: Loom's non-remapping plugin, plain `implementation` / `compileOnly`, and `jar` is
+// the final mod jar. Older versions are: the remapping plugin, Mojang's names while compiling, and `remapJar`.
+def obfuscated = !minecraft_version.startsWith('26.')
+apply plugin: obfuscated ? 'net.fabricmc.fabric-loom-remap' : 'net.fabricmc.fabric-loom'
+
+version = "${mod_version}+mc${minecraft_version}"
+group = maven_group
+base {
+	archivesName = archives_base_name
+	libsDirectory = rootProject.layout.buildDirectory.dir('libs')
+}
+
+repositories {
+	maven { name = 'Terraformers (Mod Menu)'; url = 'https://maven.terraformersmc.com/releases/' }
+}
+
+def shared = rootProject.file('src')
+
+// The mod in the real game (src/gametest): :<minecraft>:runClientGameTest, pictures in versions/<minecraft>/build/run.
+fabricApi.configureTests {
+	createSourceSet = true
+	modId = 'mcplanner-gametest'
+	enableGameTests = false
+	enableClientGameTests = true
+	eula = true
+}
+
+sourceSets {
+	main {
+		java.srcDirs = [new File(shared, 'main/java')] + compat.split(',').collect { new File(shared, "compat/${it.trim()}/java") }
+		resources.srcDirs = [new File(shared, 'main/resources')]
+	}
+	test {
+		java.srcDirs = [new File(shared, 'test/java')]
+		resources.srcDirs = [new File(shared, 'test/resources')]
+	}
+	gametest {
+		java.srcDirs = [new File(shared, 'gametest/java')]
+		resources.srcDirs = [new File(shared, 'gametest/resources')]
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${minecraft_version}"
+	if (obfuscated) mappings loom.officialMojangMappings()
+	add(obfuscated ? 'modImplementation' : 'implementation', "net.fabricmc:fabric-loader:${loader_version}")
+	add(obfuscated ? 'modImplementation' : 'implementation', "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}")
+	// optional: the "Configure" button in Mod Menu
+	add(obfuscated ? 'modCompileOnly' : 'compileOnly', "com.terraformersmc:modmenu:${modmenu_version}")
+}
+
+processResources {
+	def values = [version: mod_version, minecraft: minecraft_range, loader: loader_min, java: java_version, fabric_api: fabric_api_min]
+	inputs.properties values
+	filesMatching('fabric.mod.json') { expand values }
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.release = java_version as int
+	options.encoding = 'UTF-8'
+}
+
+java {
+	sourceCompatibility = JavaVersion.toVersion(java_version)
+	targetCompatibility = JavaVersion.toVersion(java_version)
+}
+
+jar {
+	from(rootProject.file('LICENSE')) { rename { "LICENSE_${archives_base_name}" } }
+	manifest { attributes('Fabric-Minecraft-Version': minecraft_version, 'Implementation-Version': mod_version) }
+}
+
+// Our tests are plain programs (no JUnit): the version-independent core and the overlay geometry.
+def testRun = { String name, String main ->
+	tasks.register(name, JavaExec) {
+		group = 'verification'
+		classpath = sourceSets.test.runtimeClasspath
+		mainClass = main
+	}
+}
+testRun('coreTest', 'dev.lab43.mcplanner.core.TestMain')
+testRun('meshTest', 'dev.lab43.mcplanner.mc.render.MeshTest')
+tasks.named('check') { dependsOn 'coreTest', 'meshTest' }
+// Gradle 9 fails a `test` task that finds no JUnit tests ("did not discover any tests") — ours are the two above.
+tasks.named('test') { enabled = false }

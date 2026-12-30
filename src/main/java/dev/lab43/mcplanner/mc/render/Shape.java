@@ -125,9 +125,7 @@ final class Shape {
 
     /** distance (blocks, 2D) from a point to this object's bounding box */
     double distanceTo(double x, double z) {
-        double dx = Math.max(0, Math.max(bounds.x0() - x, x - (bounds.x1() + 1)));
-        double dz = Math.max(0, Math.max(bounds.z0() - z, z - (bounds.z1() + 1)));
-        return Math.sqrt(dx * dx + dz * dz);
+        return bounds.distanceTo(x, z);
     }
 
     private static int[] flatten(List<int[]> segs) {

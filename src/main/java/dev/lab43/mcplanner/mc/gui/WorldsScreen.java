@@ -9,10 +9,11 @@ import dev.lab43.mcplanner.core.LocalPlans;
 import dev.lab43.mcplanner.core.WorldInfo;
 import dev.lab43.mcplanner.mc.Planner;
 import dev.lab43.mcplanner.mc.Texts;
+import dev.lab43.mcplanner.mc.compat.Gfx;
+import dev.lab43.mcplanner.mc.compat.Sys;
+import dev.lab43.mcplanner.mc.compat.Ui;
 
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.util.Util;
 
 /**
  * Pick what to show: one of your shared worlds (app.mc-planner.com, through your Lab43 account) or a plan file —
@@ -56,7 +57,7 @@ public final class WorldsScreen extends BaseScreen {
         } else {
             rows.add(new Rows.Row(0, "Shared worlds", ACCENT, null, null, 0, null));
             rows.add(new Rows.Row(0, "Sign in to see the worlds you plan with friends.", GREY, "Click to sign in with your Lab43 account", "Sign in", ACCENT,
-                    () -> minecraft.gui.setScreen(new SignInScreen(this))));
+                    () -> Ui.open(minecraft, new SignInScreen(this))));
         }
         rows.add(new Rows.Row(0, "", 0, null, null, 0, null));
         rows.add(new Rows.Row(0, "Plan files", ACCENT, null, null, 0, null));
@@ -87,14 +88,14 @@ public final class WorldsScreen extends BaseScreen {
             } catch (Exception ignored) {
                 // opening shows the error
             }
-            Util.getPlatform().openPath(dir);
+            Sys.openPath(dir);
         });
         var off = button("Show nothing", l + 2 * (q + 3), y, q, "Hide the plan in this world", b -> {
             p.clearSource(true);
             onClose();
         });
         off.active = p.source() != Planner.Source.NONE;
-        button(p.isSignedIn() ? "Account…" : "Sign in", l + 3 * (q + 3), y, w - 3 * (q + 3), b -> minecraft.gui.setScreen(new SignInScreen(this)));
+        button(p.isSignedIn() ? "Account…" : "Sign in", l + 3 * (q + 3), y, w - 3 * (q + 3), b -> Ui.open(minecraft, new SignInScreen(this)));
         button("Back", l + (w - 100) / 2, height - 26, 100, b -> onClose());
     }
 
@@ -144,8 +145,8 @@ public final class WorldsScreen extends BaseScreen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
-        super.extractRenderState(g, mouseX, mouseY, a);
+    protected void draw(Gfx g, int mouseX, int mouseY) {
+        super.draw(g, mouseX, mouseY);
         title(g, "Shared worlds from app.mc-planner.com, or a plan file");
         if (note != null) g.centeredText(font, net.minecraft.network.chat.Component.literal(note), width / 2, height - 62, ERROR);
     }

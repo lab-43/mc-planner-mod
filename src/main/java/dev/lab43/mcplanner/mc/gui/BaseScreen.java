@@ -2,9 +2,13 @@ package dev.lab43.mcplanner.mc.gui;
 
 import java.util.List;
 
-import dev.lab43.mcplanner.mc.Planner;
+import com.mojang.blaze3d.platform.InputConstants;
 
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import dev.lab43.mcplanner.mc.Planner;
+import dev.lab43.mcplanner.mc.compat.DrawScreen;
+import dev.lab43.mcplanner.mc.compat.Gfx;
+import dev.lab43.mcplanner.mc.compat.Ui;
+
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
@@ -12,10 +16,10 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 /** Shared layout for the MC Planner screens: a centred column, buttons, word-wrapped text and one scrolling list. */
-abstract class BaseScreen extends Screen {
+public abstract class BaseScreen extends DrawScreen {
     static final int WHITE = 0xFFFFFFFF;
-    static final int GREY = 0xFFA8A8A8;
-    static final int DIM = 0xFF7C7C7C;
+    static final int GREY = 0xFFC8C8C8;
+    static final int DIM = 0xFFB4B4B4;
     static final int ACCENT = 0xFFFFC857;
     static final int ERROR = 0xFFFF7A6B;
     static final int OK = 0xFF7BE07B;
@@ -34,6 +38,8 @@ abstract class BaseScreen extends Screen {
         this.parent = parent;
         this.p = Planner.get();
         remember();
+        // a message from before ("Plan loaded") would lie over the title
+        if (parent == null) p.hideToast();
     }
 
     Screen parentScreen() {
@@ -67,7 +73,7 @@ abstract class BaseScreen extends Screen {
     }
 
     /** word-wrapped text, returns the y below it */
-    protected int paragraph(GuiGraphicsExtractor g, String text, int x, int y, int w, int color) {
+    protected int paragraph(Gfx g, String text, int x, int y, int w, int color) {
         List<net.minecraft.util.FormattedCharSequence> lines = font.split(Component.literal(text), w);
         for (net.minecraft.util.FormattedCharSequence l : lines) {
             g.text(font, l, x, y, color, false);
@@ -76,7 +82,7 @@ abstract class BaseScreen extends Screen {
         return y;
     }
 
-    protected void title(GuiGraphicsExtractor g, String sub) {
+    protected void title(Gfx g, String sub) {
         g.centeredText(font, Component.literal(getTitle().getString()).withStyle(net.minecraft.ChatFormatting.BOLD), width / 2, 10, WHITE);
         if (sub != null) g.centeredText(font, Component.literal(sub), width / 2, 22, GREY);
     }
@@ -115,12 +121,12 @@ abstract class BaseScreen extends Screen {
 
     /** this screen is still the one shown (callbacks from the network may arrive after it was left) */
     protected boolean isCurrent() {
-        return minecraft.gui.screen() == this;
+        return Ui.screen(minecraft) == this;
     }
 
     @Override
     public void onClose() {
-        minecraft.gui.setScreen(parent);
+        Ui.open(minecraft, parent);
     }
 
     @Override
@@ -129,15 +135,15 @@ abstract class BaseScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
-        super.extractRenderState(g, mouseX, mouseY, a);
+    protected void draw(Gfx g, int mouseX, int mouseY) {
+        super.draw(g, mouseX, mouseY);
         if (rows != null) rows.extract(g, font, mouseX, mouseY);
     }
 
     @Override
     public boolean mouseClicked(MouseButtonEvent e, boolean doubleClick) {
         if (super.mouseClicked(e, doubleClick)) return true;
-        return rows != null && e.button() == 0 && rows.click(e.x(), e.y());
+        return rows != null && e.button() == InputConstants.MOUSE_BUTTON_LEFT && rows.click(e.x(), e.y());
     }
 
     @Override
